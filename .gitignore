@@ -1,0 +1,9 @@
+node_modules/
+dist/
+build/
+.env
+.env.*
+!.env.example
+episodes/*/output/.remotion-bundle/
+episodes/*/output/.*-public-*/
+episodes/*/output/preview*-props.json

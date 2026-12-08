@@ -1,0 +1,51 @@
+{
+  "id": "scene-005",
+  "title": "Your Turn",
+  "durationInSeconds": 8,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.8
+  },
+  "camera": {
+    "startScale": 1,
+    "endScale": 1.08,
+    "startX": 0,
+    "endX": 0,
+    "startY": 0,
+    "endY": -5
+  },
+  "characters": [
+    {
+      "character": "guide",
+      "x": 50,
+      "y": 54,
+      "scale": 0.82,
+      "expression": "happy",
+      "clothing": "teal-jacket",
+      "animation": "wave"
+    }
+  ],
+  "props": [
+    {
+      "asset": "shared:props/star.svg",
+      "x": 80,
+      "y": 34,
+      "width": 96,
+      "height": 96,
+      "rotation": 14
+    },
+    {
+      "asset": "shared:props/star.svg",
+      "x": 20,
+      "y": 42,
+      "width": 78,
+      "height": 78,
+      "rotation": -12
+    }
+  ],
+  "dialogue": {
+    "speaker": "Pip",
+    "text": "Your turn! Make something wonderful. See you soon!"
+  }
+}

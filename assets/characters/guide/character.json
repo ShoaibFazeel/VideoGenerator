@@ -1,0 +1,30 @@
+{
+  "id": "guide",
+  "name": "Pip the Guide",
+  "referenceImage": "shared:characters/guide/reference.svg",
+  "defaultExpression": "neutral",
+  "defaultAngle": "front",
+  "angles": {
+    "front": "shared:characters/guide/front.svg"
+  },
+  "expressions": {
+    "neutral": "shared:characters/guide/neutral.svg",
+    "happy": "shared:characters/guide/happy.svg",
+    "curious": "shared:characters/guide/curious.svg"
+  },
+  "clothing": {
+    "teal-jacket": "shared:characters/guide/teal-jacket.svg"
+  },
+  "voice": {
+    "description": "Bright, friendly, conversational",
+    "language": "en"
+  },
+  "animations": [
+    "none",
+    "fade-in",
+    "slide-in-left",
+    "slide-in-right",
+    "bob",
+    "wave"
+  ]
+}

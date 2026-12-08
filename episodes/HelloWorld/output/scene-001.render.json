@@ -1,0 +1,14 @@
+{
+  "episodeId": "HelloWorld",
+  "title": "Hello World: A Tiny Story",
+  "sceneId": "scene-001",
+  "sceneIds": [
+    "scene-001"
+  ],
+  "fps": 24,
+  "width": 1280,
+  "height": 720,
+  "durationInFrames": 192,
+  "output": "scene-001.mp4",
+  "renderedAt": "2026-12-08T04:57:22.656Z"
+}

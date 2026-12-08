@@ -1,0 +1,33 @@
+{
+  "id": "scene-001",
+  "title": "Meet Pip",
+  "durationInSeconds": 8,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.6
+  },
+  "camera": {
+    "startScale": 1,
+    "endScale": 1.06,
+    "startX": 0,
+    "endX": 0,
+    "startY": 0,
+    "endY": -8
+  },
+  "characters": [
+    {
+      "character": "guide",
+      "x": 50,
+      "y": 54,
+      "scale": 0.8,
+      "expression": "neutral",
+      "animation": "wave"
+    }
+  ],
+  "props": [],
+  "dialogue": {
+    "speaker": "Pip",
+    "text": "Hi! I'm Pip. Let's make a little story together."
+  }
+}

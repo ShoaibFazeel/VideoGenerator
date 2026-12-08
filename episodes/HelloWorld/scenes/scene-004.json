@@ -1,0 +1,42 @@
+{
+  "id": "scene-004",
+  "title": "The Studio",
+  "durationInSeconds": 8,
+  "background": "shared:backgrounds/studio.svg",
+  "transition": {
+    "type": "wipe",
+    "durationInSeconds": 0.7
+  },
+  "camera": {
+    "startScale": 1.04,
+    "endScale": 1,
+    "startX": 8,
+    "endX": 0,
+    "startY": 0,
+    "endY": 0
+  },
+  "characters": [
+    {
+      "character": "guide",
+      "x": 49,
+      "y": 53,
+      "scale": 0.77,
+      "expression": "happy",
+      "animation": "bob"
+    }
+  ],
+  "props": [
+    {
+      "asset": "shared:props/star.svg",
+      "x": 78,
+      "y": 57,
+      "width": 106,
+      "height": 106,
+      "rotation": 10
+    }
+  ],
+  "dialogue": {
+    "speaker": "Pip",
+    "text": "Scenes, dialogue, and a little music make a video."
+  }
+}

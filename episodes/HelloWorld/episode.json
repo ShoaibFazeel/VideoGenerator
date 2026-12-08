@@ -1,0 +1,21 @@
+{
+  "id": "HelloWorld",
+  "title": "Hello World: A Tiny Story",
+  "description": "Pip introduces the ThinkVerse animation toolkit in a short, hand-editable story.",
+  "fps": 24,
+  "width": 1280,
+  "height": 720,
+  "scenes": [
+    "scenes/scene-001.json",
+    "scenes/scene-002.json",
+    "scenes/scene-003.json",
+    "scenes/scene-004.json",
+    "scenes/scene-005.json"
+  ],
+  "music": "assets/hello-theme.wav",
+  "narrationScript": "narration/voiceover.md",
+  "output": {
+    "codec": "h264",
+    "crf": 20
+  }
+}
