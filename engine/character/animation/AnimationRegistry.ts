@@ -133,12 +133,10 @@ animationRegistry.register('wave', (input, instruction, localFrame, duration) =>
     : {rotation: swing * 5};
 }, {composition: {partRotations: 'add', rotation: 'add'}});
 animationRegistry.register('walk', (input, instruction, localFrame, duration) => {
-  const phase = instruction.loop ? (localFrame / Math.max(1, duration)) * Math.PI * 2 : localFrame / 7;
   const direction = instruction.direction === 'left' ? -1 : 1;
-  const progress = linear((input.instructionElapsedFrame ?? localFrame) / duration);
+  const phase = (instruction.loop ? (localFrame / Math.max(1, duration)) * Math.PI * 2 : localFrame / 7) * direction;
   const gaitActive = !input.instructionFinished;
   return {
-    offsetX: direction * (instruction.distance ?? 180) * progress,
     offsetY: gaitActive ? Math.abs(Math.sin(phase)) * -5 : 0,
     partRotations: input.rigged && gaitActive ? {
       leftLeg: Math.sin(phase) * 28,
@@ -147,13 +145,12 @@ animationRegistry.register('walk', (input, instruction, localFrame, duration) =>
       rightArm: Math.sin(phase) * 18,
     } : undefined,
   };
-}, {priority: 10, composition: {offsetX: 'add', offsetY: 'add', partRotations: 'add'}});
+}, {priority: 10, composition: {offsetY: 'add', partRotations: 'add'}});
 animationRegistry.register('run', (input, instruction, localFrame, duration) => {
-  const phase = instruction.loop ? (localFrame / Math.max(1, duration)) * Math.PI * 2 : localFrame / 4;
   const direction = instruction.direction === 'left' ? -1 : 1;
+  const phase = (instruction.loop ? (localFrame / Math.max(1, duration)) * Math.PI * 2 : localFrame / 4) * direction;
   const gaitActive = !input.instructionFinished;
   return {
-    offsetX: direction * (instruction.distance ?? 300) * linear((input.instructionElapsedFrame ?? localFrame) / duration),
     offsetY: gaitActive ? -Math.abs(Math.sin(phase)) * 12 : 0,
     partRotations: input.rigged && gaitActive ? {
       leftLeg: Math.sin(phase) * 42,
@@ -162,7 +159,7 @@ animationRegistry.register('run', (input, instruction, localFrame, duration) => 
       rightArm: Math.sin(phase) * 30,
     } : undefined,
   };
-}, {priority: 10, composition: {offsetX: 'add', offsetY: 'add', partRotations: 'add'}});
+}, {priority: 10, composition: {offsetY: 'add', partRotations: 'add'}});
 animationRegistry.register('talk', (input, instruction, localFrame, duration) => {
   if (instruction.lipSync) {
     const timeSeconds = localFrame / input.fps;

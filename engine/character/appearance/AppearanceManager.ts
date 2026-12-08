@@ -90,9 +90,9 @@ export class AppearanceManager {
             ? await this.cache.findLatestForAppearance(definition.id, requestFingerprint)
             : undefined;
           if (anyProviderCache) {
-            throw new Error(`Character "${definition.id}" has a cached "${role}" appearance, but it does not match the configured provider, model, or generation settings. Prepare it again with the current provider before rendering.`);
+            throw new Error(`Character "${definition.id}" has a cached "${role}" appearance, but it does not match the configured provider, model, or generation settings. Run "npm run video:prepare -- <EpisodeName> --generate" with the current provider before rendering.`);
           }
-          throw new Error(`Character "${definition.id}" has no configured or cached "${role}" appearance. Generate it explicitly with the character preparation command or add a manual appearance preset.`);
+          throw new Error(`Character "${definition.id}" has no configured or cached "${role}" appearance. Run "npm run video:prepare -- <EpisodeName> --generate" or add a manual appearance preset.`);
         }
         const existingGeneration = policy === 'regenerate' ? undefined : this.inFlight.get(generationFingerprint!);
         if (existingGeneration) {
@@ -126,6 +126,11 @@ export class AppearanceManager {
       baseImage = cached.svgPath;
       warnings.push(...cached.metadata.compatibilityWarnings);
       const hasCompleteRig = Object.keys(cached.layerPaths).length === 6;
+      if (appearance?.rig === 'required' && !hasCompleteRig) {
+        const missing = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg']
+          .filter((part) => !cached!.layerPaths[part as RigPartName]);
+        throw new Error(`Character "${definition.id}" appearance "${role}" requires a compatible rig; cached assets are missing: ${missing.join(', ')}.`);
+      }
       return {
         baseImage,
         outfitLayers: [],
@@ -227,6 +232,7 @@ export class AppearanceManager {
     prompt: string,
     policy: 'generate-if-missing' | 'regenerate',
   ): Promise<CachedAppearance> {
+    const requireRig = appearance?.rig === 'required';
     const generationRequest: AppearanceGenerationRequest = {
       characterId: definition.id,
       characterName: definition.name,
@@ -240,7 +246,7 @@ export class AppearanceManager {
       generationSettings: provider.generationSettings ?? {},
     };
     const generated = await this.generator.generate(generationRequest, provider);
-    return this.cache.write({
+    const cached = await this.cache.write({
       requestFingerprint,
       generationFingerprint,
       characterId: definition.id,
@@ -257,6 +263,13 @@ export class AppearanceManager {
       generationSettings: generated.generationSettings,
       forceNonce: policy === 'regenerate' ? randomUUID() : undefined,
     }, generated.assets.svg, generated.assets.layers);
+    if (requireRig && cached.metadata.rigMode !== 'rigged') {
+      const missing = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg']
+        .filter((part) => !cached.layerPaths[part as RigPartName]);
+      await this.cache.invalidate(definition.id, cached.metadata.cacheKey);
+      throw new Error(`Character "${definition.id}" appearance "${role}" was not cached because a compatible rig was required; missing layers: ${missing.join(', ')}.`);
+    }
+    return cached;
   }
 
   private createPrompt(
@@ -269,6 +282,9 @@ export class AppearanceManager {
     const userPrompt = appearance?.prompt ?? explicitPrompt;
     const outfit = appearance?.outfit ?? request.clothing;
     const accessories = [...new Set([...(appearance?.accessories ?? []), ...request.accessories])];
+    const rigDirection = appearance?.rig === 'required'
+      ? 'Return all six compatible, full-canvas rig layers; flat artwork is not acceptable.'
+      : 'Return all six compatible, full-canvas rig layers when available; otherwise return the complete SVG without layers.';
     return [
       `Create a complete, original, full-body SVG appearance for character "${definition.name}" in the role "${role}".`,
       `Preserve identity, recognizable facial features, silhouette, proportions, and art style. Identity notes: ${definition.identityDescription || 'preserve the supplied reference exactly'}.`,
@@ -276,6 +292,7 @@ export class AppearanceManager {
       `Outfit: ${outfit ?? 'role-appropriate clothing'}. Accessories: ${accessories.length ? accessories.join(', ') : 'none'}.`,
       'Use a transparent background and viewBox="0 0 360 520". Do not use raster images, scripts, external resources, or copyrighted characters.',
       'If outputting separate animated layers, provide every standardized layer: head, torso, leftArm, rightArm, leftLeg, rightLeg. Each layer must use the same full 360x520 viewBox and preserve registration.',
+      rigDirection,
       userPrompt ? `Additional direction: ${userPrompt}` : '',
     ].filter(Boolean).join('\n');
   }

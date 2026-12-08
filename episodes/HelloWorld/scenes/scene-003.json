@@ -29,6 +29,7 @@
       },
       "animations": [
         {"type": "walk", "start": 0, "duration": 2.5, "direction": "left"},
+        {"type": "move", "start": 0, "duration": 2.5, "direction": "left", "distance": 180},
         {"type": "wave", "start": 2.5, "duration": 5.5, "loop": true},
         {"type": "talk", "start": 2.5, "duration": 4, "loop": true}
       ]

@@ -5,7 +5,7 @@ import path from 'node:path';
 import {test} from 'node:test';
 import {projectRoot} from '../engine/core/assets.js';
 import {loadEpisode} from '../engine/core/episode.js';
-import {characterRequestSchema} from '../engine/character/CharacterRequest.js';
+import {characterRequestSchema, type AnimationInstruction} from '../engine/character/CharacterRequest.js';
 import {CharacterRegistry} from '../engine/character/CharacterRegistry.js';
 import {CharacterFactory} from '../engine/character/CharacterFactory.js';
 import {characterService} from '../engine/character/CharacterService.js';
@@ -300,7 +300,8 @@ test('animation registry exposes all built-in behaviors with deterministic frame
     {frame: 30, fps: 30, durationInFrames: 240, rigged: true},
     [{type: 'walk', start: 0, duration: 4, direction: 'right', loop: true}],
   );
-  assert.notEqual(walkAtStart.offsetX, walkLater.offsetX);
+  assert.equal(walkAtStart.offsetX, 0);
+  assert.equal(walkLater.offsetX, 0);
   assert.notEqual(walkLater.partRotations.leftLeg, walkLater.partRotations.rightLeg);
   const talkFrameA = calculateCharacterAnimation(
     {frame: 5, fps: 30, durationInFrames: 240, rigged: true},
@@ -315,7 +316,10 @@ test('animation registry exposes all built-in behaviors with deterministic frame
 
 test('walk and run stop their gait at the configured end while holding final position', () => {
   for (const type of ['walk', 'run'] as const) {
-    const instruction = [{type, start: 0, duration: 1, distance: 100, direction: 'right' as const, loop: false}];
+    const instruction = [
+      {type, start: 0, duration: 1, direction: 'right' as const, loop: false},
+      {type: 'move' as const, start: 0, duration: 1, distance: 100, direction: 'right' as const, loop: false},
+    ];
     const before = calculateCharacterAnimation({frame: 0, fps: 30, durationInFrames: 90, rigged: true}, instruction);
     const during = calculateCharacterAnimation({frame: 15, fps: 30, durationInFrames: 90, rigged: true}, instruction);
     const after = calculateCharacterAnimation({frame: 30, fps: 30, durationInFrames: 90, rigged: true}, instruction);
@@ -345,7 +349,7 @@ test('animation composition supports walk with move, wave and talk, and replaces
     {frame: 15, fps: 30, durationInFrames: 60, rigged: true},
     [talk],
   );
-  assert.equal(walkAndMove.offsetX, 90);
+  assert.equal(walkAndMove.offsetX, 40);
   assert.equal(combined.offsetX, walkAndMove.offsetX);
   assert.equal(combined.mouthOpen, talkOnly.mouthOpen);
   assert.notEqual(combined.partRotations.rightArm, undefined);
@@ -358,6 +362,67 @@ test('animation composition supports walk with move, wave and talk, and replaces
     ],
   );
   assert.equal(scaled.scale, 1.2);
+});
+
+test('walk and run provide gait only; move independently controls travel', () => {
+  for (const gaitType of ['walk', 'run'] as const) {
+    const gait = {type: gaitType, start: 0, duration: 2, direction: 'right' as const, loop: true};
+    const moving = {type: 'move' as const, start: 0, duration: 2, direction: 'right' as const, distance: 160, loop: false};
+    const frameInput = {frame: 15, fps: 30, durationInFrames: 120, rigged: true};
+    const inPlace = calculateCharacterAnimation(frameInput, [gait]);
+    const travel = calculateCharacterAnimation(frameInput, [moving]);
+    const walkingTravel = calculateCharacterAnimation(frameInput, [gait, moving]);
+    const talk = calculateCharacterAnimation(frameInput, [{
+      type: 'talk',
+      start: 0,
+      duration: 2,
+      loop: true,
+    }]);
+    const gaitWithTalk = calculateCharacterAnimation(frameInput, [gait, {
+      type: 'talk',
+      start: 0,
+      duration: 2,
+      loop: true,
+    }]);
+    assert.equal(inPlace.offsetX, 0);
+    assert.ok(Math.abs(inPlace.partRotations.leftLeg ?? 0) > 0);
+    assert.equal(walkingTravel.offsetX, travel.offsetX);
+    assert.notEqual(gaitWithTalk.mouthOpen, undefined);
+    assert.equal(gaitWithTalk.mouthOpen, talk.mouthOpen);
+    assert.equal(gaitWithTalk.partRotations.leftLeg, inPlace.partRotations.leftLeg);
+  }
+});
+
+test('animation lifecycle is deterministic before, during, at completion, and across transitions', () => {
+  const fadeIn = [{type: 'fade-in' as const, start: 2, duration: 1, loop: false}];
+  const calculateAt = (frame: number, instructions: AnimationInstruction[]) => calculateCharacterAnimation(
+    {frame, fps: 30, durationInFrames: 150, rigged: true},
+    instructions,
+  );
+  assert.equal(calculateAt(59, fadeIn).opacity, 1);
+  assert.equal(calculateAt(60, fadeIn).opacity, 0);
+  assert.equal(calculateAt(75, fadeIn).opacity, 0.5);
+  assert.ok(calculateAt(89, fadeIn).opacity > 0.99);
+  assert.equal(calculateAt(90, fadeIn).opacity, 1);
+  assert.equal(calculateAt(91, fadeIn).opacity, 1);
+
+  const wave = [{type: 'wave' as const, start: 0, duration: 1, loop: false}];
+  const loopingWave = [{type: 'wave' as const, start: 0, duration: 1, loop: true}];
+  assert.equal(calculateAt(30, wave).partRotations.rightArm, undefined);
+  assert.equal(calculateAt(30, loopingWave).partRotations.rightArm, undefined);
+  assert.notEqual(calculateAt(7, loopingWave).partRotations.rightArm, 0);
+
+  const transition = [
+    {type: 'walk' as const, start: 0, duration: 1, loop: false},
+    {type: 'run' as const, start: 1, duration: 1, loop: false},
+    {type: 'move' as const, start: 0, duration: 2, direction: 'right' as const, distance: 120, loop: false},
+  ];
+  assert.ok(Math.abs(calculateAt(29, transition).partRotations.leftLeg ?? 0) > 0);
+  assert.equal(calculateAt(30, transition).offsetX, 60);
+  assert.equal(calculateAt(30, transition).partRotations.leftLeg, 0);
+  assert.ok(Math.abs(calculateAt(37, transition).partRotations.leftLeg ?? 0) > 0);
+  assert.equal(calculateAt(60, transition).offsetX, 120);
+  assert.deepEqual(calculateAt(60, transition).partRotations, {});
 });
 
 test('talk supports supplied timestamped viseme cues and retains the flap fallback', () => {

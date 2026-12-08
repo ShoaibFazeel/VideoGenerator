@@ -77,6 +77,20 @@ const generatedPirate = await characterService.prepare({
 
 Set `OPENAI_API_KEY` in the process environment before this call. The `pirate-generated` role is intentionally distinct from the existing manual `pirate` variant, which the default policy reuses without contacting a provider.
 
+## Episode preparation workflow
+
+`npm run video:prepare -- <EpisodeName>` inspects every scene in the requested episode, asks `CharacterService` to resolve its manual/cached character requests, validates the episode's remaining assets, and reports each action's appearance source and rig mode. It is the explicit ready-check before preview/render:
+
+```powershell
+npm run video:prepare -- HelloWorld
+npm run video:prepare -- HelloWorld --scene scene-002
+npm run video:prepare -- HelloWorld --generate
+```
+
+The default never generates. `--generate` opts in to preparing only appearances that are not manual and have no compatible cache entry. If a role is missing and generation is disabled or unavailable, preparation reports the scene, character, role, and next command to run. Preview/render also accept `--generate`; the CLI completes this preparation step before launching Remotion. Preview and render still load assets through `CharacterService` in reuse-only mode. Remotion frame callbacks only calculate deterministic visual values and never call providers.
+
+`video:prepare` checks episode assets and reports readiness; `video:preview` launches Remotion Studio; `video:render` exports and verifies an MP4. They are separate stages so no existing render command unexpectedly incurs AI costs.
+
 ## Character asset structure
 
 The library is under `assets/characters/<id>/`:
@@ -151,13 +165,16 @@ npm run video:character-prepare -- guide --role scientist --outfit lab-coat --ac
 npm run video:character-prepare -- guide --role astronaut --outfit silver-suit --accessory helmet --generate
 ```
 
-Manual variants resolve first and are never overwritten by generated assets. Generated cache entries are reused when compatible. To generate a missing role, pass `--generate`; `--force` explicitly requests a new cache entry instead of reusing a match:
+Manual variants resolve first and are never overwritten by generated assets. Generated cache entries are reused when compatible. To generate a missing role, pass `--generate`; `--force` explicitly requests a new cache entry instead of reusing a match. To require all articulated parts, use the scene field `"rig": "required"` or the single-character `--require-rig` flag:
 
 ```powershell
 npm run video:character-prepare -- guide --role astronaut --outfit silver-suit --generate --force
+npm run video:character-prepare -- guide --role robot --generate --require-rig
 ```
 
 Preparation policy is available through the public service options as `generationPolicy: 'reuse' | 'generate-if-missing' | 'regenerate'`. The legacy `generateIfMissing` and `regenerate` booleans remain supported. Default `reuse` accepts a manual appearance or matching generated cache item and otherwise fails clearly. `generate-if-missing` only calls a configured provider when no compatible cache entry exists; `regenerate` always requests a fresh cache entry. These operations happen during preparation, never in React frame rendering.
+
+`rig` is optional and backward-compatible. The default prefers a rig but accepts a valid flat fallback. `required` changes the generation prompt and rejects/removes a generated cache result unless all six valid, full-canvas layers are available. For manual roles, `required` also fails if the configured rig is incomplete. A flat SVG still supports whole-image movement, fades, and scaling; it cannot animate independent limbs.
 
 Each generated cache entry is fingerprinted with character identity, source SVG hash, role, outfit, accessories, exact prompt, provider ID, model, and generation settings. A provider/model/settings change cannot silently reuse the incompatible result. Output is written beneath that character's `generated/appearances/`; original files are never replaced. Metadata is checked against its fingerprint and records provider/model, prompt, source character identity, settings, creation time, cache key, rig compatibility, and compatibility warnings. `npm run video:appearances -- guide` lists cache entries; `npm run video:appearance-invalidate -- guide <cache-key>` removes one entry so it can be prepared again.
 
@@ -191,13 +208,26 @@ Instructions use seconds for `start` and `duration`; `direction` is `left`, `rig
 {
   "animations": [
     {"type": "walk", "start": 0, "duration": 2.5, "direction": "right", "distance": 180, "loop": true},
+    {"type": "move", "start": 0, "duration": 2.5, "direction": "right", "distance": 180},
     {"type": "wave", "start": 2.5, "duration": 5.5, "loop": true},
     {"type": "talk", "start": 2.5, "duration": 4, "loop": true}
   ]
 }
 ```
 
-When `animations` is omitted or empty, the legacy single `animation` property continues to work. Each registered behavior declares per-property `add`, `replace`, or `multiply` composition and a numeric priority. Evaluations sort by ascending priority then original instruction order, making replacements deterministic. Built-ins add offsets and limb rotations, replace explicit scale/rotation/opacity/mouth values, and use a low-priority multiplicative idle scale so an explicit scale instruction wins. Thus walk + move, walk + wave, and walk + talk compose without one behavior erasing unrelated properties. Non-looping walk/run stop limb motion at the end but hold the final offset; loops use local frame phase and are deterministic.
+When `animations` is omitted or empty, the legacy single `animation` property continues to work. **`walk` and `run` produce gait only; they do not translate.** Add a `move` instruction to travel. Walk/run alone means stepping in place; walk/run plus move means locomotion while travelling. Talk can overlap either gait:
+
+```json
+{
+  "animations": [
+    {"type": "walk", "start": 0, "duration": 3, "direction": "right", "loop": true},
+    {"type": "move", "start": 0, "duration": 3, "direction": "right", "distance": 180},
+    {"type": "talk", "start": 0.5, "duration": 2.5, "loop": true}
+  ]
+}
+```
+
+Each registered behavior declares per-property `add`, `replace`, or `multiply` composition and a numeric priority. Evaluations sort by ascending priority then original instruction order, making replacements deterministic. Built-ins add movement offsets and limb rotations, replace explicit scale/rotation/opacity/mouth values, and use a low-priority multiplicative idle scale so an explicit scale instruction wins. Thus walk + move, walk + wave, and walk + talk compose without one behavior erasing unrelated properties. Non-looping walk/run stop limb motion at the end; move holds its final position. Loop phase uses the local Remotion frame and is deterministic.
 
 The registry rejects duplicate registration and errors on unknown behavior types. To add a behavior, define an `AnimationBehavior`, register it with property composition/priority, extend the `AnimationType` schema if needed, and add focused frame-calculation tests.
 
@@ -254,13 +284,15 @@ Episode validation and render commands also validate and prepare only characters
 - **Unknown appearance, expression, outfit, or accessory:** ensure the scene key exists in that character's `character.json`; role-specific items belong under `appearances.<role>`.
 - **Unknown animation:** use `npm run video:animations` and check the `type` spelling and request schema.
 - **AI provider not configured:** ordinary manual/cached rendering does not need a provider. For generation, set `OPENAI_API_KEY` or configure `CHARACTER_ASSET_PROVIDER_MODULE`, then pass `--generate` to `video:character-prepare`.
+- **Episode missing an appearance:** run `npm run video:prepare -- <EpisodeName>` to identify missing roles, then add `--generate` after configuring a provider. `video:preview` and `video:render` accept the same opt-in flag.
+- **Generated appearance is flat:** use `{"rig":"required"}` on that scene's appearance request, or `--require-rig` with `video:character-prepare`. The provider must return all six aligned full-canvas layers; otherwise the operation fails and reports missing/invalid parts. Without that requirement, the complete flat SVG remains a valid fallback.
 - **Provider response or generated SVG rejected:** inspect the provider's HTTP/log output and return a real `{svg, layers?}` response. The complete SVG is required. Invalid layers are ignored with warnings and the valid complete SVG falls back to flat rendering; six valid, aligned SVG layers are required for articulation.
 - **Appearance does not move limbs:** check that every rig part is mapped and uses a transparent SVG with the same `0 0 360 520` viewBox. Flat art is intentionally animated as a complete image instead.
 - **Scene preview/render cannot load a prepared file:** run episode validation and confirm the generated cache is not manually removed while the render is in progress. Generation is preparation-time only; no network request is made per frame.
 
 ## Tests
 
-Run `npm run build` and `npm test`. The character tests cover legacy request parsing, registry loading and asset validation, multiple manual appearances, provider/cache behavior, missing-provider failures, SVG validation, registry contents, deterministic walk/talk values, and scene-isolated episode loading without AI credentials.
+Run `npm run build` and `npm test`. These cover legacy request parsing, registry loading and asset validation, multiple manual appearances, provider/cache behavior, opt-in episode preparation with a mock provider, missing-provider failures, SVG validation, animation lifecycle/composition, deterministic walk/talk values, and scene-isolated episode loading. Run `npm run test:visual` for Remotion still-frame integration checks across the HelloWorld base, scientist, and pirate scenes.
 
 ## Current limitations
 

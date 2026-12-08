@@ -19,9 +19,12 @@ Install Node.js, then run these commands from the project root:
 npm install
 npm run build
 npm test
+npm run test:visual
 ```
 
 The first render downloads Remotion's Chromium headless shell if it is not already cached. Allow network access for that first run. AI credentials are not required for manual or cached appearances and normal rendering.
+
+`.env.example` documents the optional OpenAI settings. The project does not automatically load `.env` files; provide variables in your shell or secret manager. Keep `.env` local and never commit credentials.
 
 ## Project structure
 
@@ -136,6 +139,7 @@ An episode can use the same character in different roles without changing its sh
   "expression": "curious",
   "animations": [
     {"type": "walk", "start": 0, "duration": 2, "direction": "right"},
+    {"type": "move", "start": 0, "duration": 2, "direction": "right", "distance": 180},
     {"type": "talk", "start": 2, "duration": 4, "loop": true}
   ]
 }
@@ -147,6 +151,33 @@ The `guide` character also demonstrates the manual `pirate` role. Both run witho
 npm run video:character-validate -- guide
 npm run video:animations
 ```
+
+### Preparing an episode before preview or render
+
+Preparation is a separate, explicit stage. `video:prepare` reads the requested episode scenes, resolves manual appearances and compatible generated cache entries through `CharacterService`, reports each character as flat or rigged, and checks that the episode can load. By default it does not generate anything:
+
+```powershell
+npm run video:prepare -- HelloWorld
+npm run video:prepare -- HelloWorld --scene scene-002
+```
+
+To opt in to provider generation for missing roles, add `--generate`:
+
+```powershell
+npm run video:prepare -- HelloWorld --generate
+```
+
+Only missing, non-manual appearances are sent to the configured provider. Existing manual presets (including HelloWorld's scientist and pirate), matching generated cache entries, and all ordinary previews/renders work without a key. `video:preview` and `video:render` also accept `--generate`; they run episode preparation first, before starting Remotion. Neither Remotion frame evaluation nor the renderer makes AI requests.
+
+The stages have distinct purposes:
+
+1. `video:prepare` checks and prepares character assets (optionally generating with `--generate`) and confirms the episode assets are loadable.
+2. `video:preview` opens Remotion Studio for interactive playback.
+3. `video:render` exports and verifies the MP4.
+
+For example, `npm run video:render -- HelloWorld` uses only manual/cache assets; `npm run video:render -- HelloWorld --generate` prepares any missing appearances first, then renders.
+
+If an AI appearance must be articulated, add `"rig": "required"` to its scene `appearance` request. Preparation asks the provider for six layers and fails with the missing layer names if it returns flat/incompatible output. The default keeps flat fallback available and reports it as flat; it never labels a flat SVG as rigged.
 
 To explicitly prepare an existing manual appearance:
 
@@ -164,7 +195,7 @@ npm run video:appearances -- guide
 npm run video:appearance-invalidate -- guide <cache-key>
 ```
 
-`OPENAI_CHARACTER_MODEL` defaults to `gpt-4.1-mini`; optional `OPENAI_CHARACTER_MAX_OUTPUT_TOKENS` (1024–32000) and `OPENAI_CHARACTER_TIMEOUT_MS` (5000–600000) control generation. The provider requests structured SVG text, not raster output. It requires a complete valid SVG and stores it under the character's `generated/appearances/`; six compatible full-canvas layers enable articulation, otherwise it explicitly records a flat-SVG fallback. Original character files are never overwritten. For any custom provider, the module reads its own vendor credentials from environment variables. No API key is required for the existing HelloWorld episode.
+`OPENAI_CHARACTER_MODEL` defaults to `gpt-4.1-mini`; optional `OPENAI_CHARACTER_MAX_OUTPUT_TOKENS` (1024–32000) and `OPENAI_CHARACTER_TIMEOUT_MS` (5000–600000) control generation. The provider requests structured SVG text, not raster output. It requires a complete valid SVG and stores it under the character's `generated/appearances/`; six compatible full-canvas layers enable articulation, otherwise it explicitly records a flat-SVG fallback. Add `"rig": "required"` to the scene's appearance to require those six parts and reject flat output. Original character files are never overwritten. For any custom provider, the module reads its own vendor credentials from environment variables. No API key is required for the existing HelloWorld episode.
 
 HelloWorld already has a hand-authored `pirate` appearance, so the middleware intentionally reuses it instead of replacing it. To create a separate AI-generated pirate variant and use it in HelloWorld:
 
@@ -355,7 +386,11 @@ Set `width`, `height`, and `fps` in the requested episode's `episode.json`; thos
 | `npm install` | Install the pinned dependencies |
 | `npm run build` | Type-check the TypeScript framework |
 | `npm test` | Run framework, middleware, caching, animation, and scene-isolation tests |
+| `npm run test:visual` | Render and inspect Remotion still frames for the HelloWorld base, scientist, and pirate scenes |
 | `npm run video:new -- MyEpisode` | Create an editable episode scaffold |
+| `npm run video:prepare -- HelloWorld` | Prepare manual/cache appearances and validate episode readiness without generation |
+| `npm run video:prepare -- HelloWorld --generate` | Prepare the episode and generate missing appearances explicitly |
+| `npm run video:prepare -- HelloWorld --scene scene-002` | Prepare one scene and its character dependencies |
 | `npm run video:validate -- HelloWorld` | Validate the requested episode and all its scenes |
 | `npm run video:list` | List episodes with an `episode.json` |
 | `npm run video:assets` | List shared characters and asset-library categories |
@@ -368,8 +403,10 @@ Set `width`, `height`, and `fps` in the requested episode's `episode.json`; thos
 | `npm run video:appearance-invalidate -- guide <cache-key>` | Remove one generated cache entry for regeneration |
 | `npm run video:preview -- HelloWorld` | Open the complete episode in Remotion Studio |
 | `npm run video:preview -- HelloWorld --scene scene-001` | Preview one scene |
+| `npm run video:preview -- HelloWorld --generate` | Prepare missing appearances before previewing |
 | `npm run video:render -- HelloWorld` | Render the episode MP4 |
 | `npm run video:render -- HelloWorld --scene scene-001` | Render one scene MP4 |
+| `npm run video:render -- HelloWorld --generate` | Prepare missing appearances before rendering |
 
 For a future episode, substitute its ID in the same commands, for example `npm run video:validate -- MyEpisode`, `npm run video:preview -- MyEpisode`, and `npm run video:render -- MyEpisode`.
 

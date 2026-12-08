@@ -6,6 +6,7 @@
   "scripts": {
     "build": "tsc --noEmit",
     "video:new": "tsx cli/index.ts new",
+    "video:prepare": "tsx cli/index.ts prepare",
     "video:validate": "tsx cli/index.ts validate",
     "video:preview": "tsx cli/index.ts preview",
     "video:render": "tsx cli/index.ts render",
@@ -17,7 +18,8 @@
     "video:character-prepare": "tsx cli/index.ts character-prepare",
     "video:appearances": "tsx cli/index.ts appearances",
     "video:appearance-invalidate": "tsx cli/index.ts appearance-invalidate",
-    "test": "tsx --test tests/framework.test.ts tests/character.test.ts"
+    "test": "tsx --test tests/framework.test.ts tests/character.test.ts",
+    "test:visual": "tsx --test tests/visual.integration.test.ts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.549",

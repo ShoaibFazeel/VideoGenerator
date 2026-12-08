@@ -5,6 +5,7 @@ import {createEpisode} from '../tools/createEpisode.js';
 import {previewEpisode} from '../tools/previewEpisode.js';
 import {renderEpisode} from '../tools/renderEpisode.js';
 import {validateEpisode} from '../tools/validateEpisode.js';
+import {prepareEpisode} from '../tools/prepareEpisode.js';
 import {characterService} from '../engine/character/CharacterService.js';
 import {characterRequestSchema} from '../engine/character/CharacterRequest.js';
 import {animationRegistry} from '../engine/character/animation/AnimationRegistry.js';
@@ -18,6 +19,9 @@ try {
       break;
     case 'validate':
       await validate(args[0]);
+      break;
+    case 'prepare':
+      await prepare(args);
       break;
     case 'list':
       await listEpisodes();
@@ -44,21 +48,40 @@ try {
       await invalidateAppearance(args);
       break;
     case 'preview': {
-      const {id, sceneId} = parseEpisodeAndScene(args);
+      const {id, sceneId, generate} = parseEpisodeAndScene(args);
+      if (generate) await prepareAndReport(id, {sceneId, generateMissing: true});
       await previewEpisode(id, sceneId);
       break;
     }
     case 'render': {
-      const {id, sceneId} = parseEpisodeAndScene(args);
+      const {id, sceneId, generate} = parseEpisodeAndScene(args);
+      if (generate) await prepareAndReport(id, {sceneId, generateMissing: true});
       await renderEpisode(id, sceneId);
       break;
     }
     default:
-      throw new Error('Usage: npm run video:<new|validate|preview|render|list|assets|characters|animations|character-validate|character-prepare|appearances|appearance-invalidate> -- [arguments]');
+      throw new Error('Usage: npm run video:<new|prepare|validate|preview|render|list|assets|characters|animations|character-validate|character-prepare|appearances|appearance-invalidate> -- [arguments]');
   }
 } catch (error) {
   console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
   process.exitCode = 1;
+}
+
+async function prepare(args: string[]): Promise<void> {
+  const {id, sceneId, generate} = parseEpisodeAndScene(args);
+  await prepareAndReport(id, {sceneId, generateMissing: generate});
+}
+
+async function prepareAndReport(
+  id: string,
+  options: {sceneId?: string; generateMissing?: boolean},
+): Promise<void> {
+  const result = await prepareEpisode(id, options);
+  console.log(`Episode "${id}" is prepared (${result.sceneCount} scene(s), ${result.characterCount} character action(s); ${options.generateMissing ? 'generation enabled' : 'manual/cache reuse only'}).`);
+  for (const character of result.characters) {
+    console.log(`  ${character.sceneId}: ${character.characterId}${character.role ? ` / ${character.role}` : ''} — ${character.rigMode}, ${character.source}`);
+    for (const warning of character.warnings) console.warn(`    Warning: ${warning}`);
+  }
 }
 
 async function validate(id?: string): Promise<void> {
@@ -139,6 +162,7 @@ async function prepareCharacter(args: string[]): Promise<void> {
       outfit: options.outfit,
       accessories: options.accessories,
       prompt: options.prompt,
+      rig: options.requireRig ? 'required' : undefined,
     },
     expression: options.expression,
     animations: [],
@@ -147,7 +171,7 @@ async function prepareCharacter(args: string[]): Promise<void> {
     generateIfMissing: options.generate,
     regenerate: options.force,
   });
-  console.log(`Prepared ${characterId} / ${options.role}${prepared.cacheKey ? ` (cache ${prepared.cacheKey})` : ' (manual assets)'}.`);
+  console.log(`Prepared ${characterId} / ${options.role} (${prepared.rigMode}${prepared.cacheKey ? `, cache ${prepared.cacheKey}` : ', manual assets'}).`);
   for (const warning of prepared.compatibilityWarnings) console.warn(`Warning: ${warning}`);
 }
 
@@ -178,11 +202,13 @@ function parseCharacterOptions(args: string[]): {
   prompt?: string;
   generate: boolean;
   force: boolean;
+  requireRig: boolean;
 } {
-  const result: ReturnType<typeof parseCharacterOptions> = {accessories: [], generate: false, force: false};
+  const result: ReturnType<typeof parseCharacterOptions> = {accessories: [], generate: false, force: false, requireRig: false};
   for (let index = 0; index < args.length; index += 1) {
     const option = args[index];
     if (option === '--generate') result.generate = true;
+    else if (option === '--require-rig') result.requireRig = true;
     else if (option === '--force') {
       result.force = true;
       result.generate = true;
@@ -214,13 +240,26 @@ async function listFiles(directory: string): Promise<string[]> {
   return files;
 }
 
-function parseEpisodeAndScene(args: string[]): {id: string; sceneId?: string} {
-  const id = args.find((item) => !item.startsWith('--'));
+function parseEpisodeAndScene(args: string[]): {id: string; sceneId?: string; generate: boolean} {
+  const id = args[0];
   if (!id) throw new Error('Provide an episode name.');
-  const sceneIndex = args.indexOf('--scene');
-  const sceneId = sceneIndex >= 0 ? args[sceneIndex + 1] : undefined;
-  if (sceneIndex >= 0 && !sceneId) throw new Error('--scene requires a scene id, for example --scene scene-001.');
+  if (id.startsWith('--')) throw new Error('Provide the episode name before command options.');
+  let sceneId: string | undefined;
+  let generate = false;
+  for (let index = 1; index < args.length; index += 1) {
+    const option = args[index];
+    if (option === '--generate') {
+      generate = true;
+    } else if (option === '--scene') {
+      const value = args[index + 1];
+      if (!value || value.startsWith('--')) throw new Error('--scene requires a scene id, for example --scene scene-001.');
+      if (sceneId) throw new Error('Only one --scene option may be provided.');
+      sceneId = value;
+      index += 1;
+    } else {
+      throw new Error(`Unknown option "${option}". Supported options are --scene <scene-id> and --generate.`);
+    }
+  }
   if (sceneId && !/^[a-zA-Z0-9_-]+$/.test(sceneId)) throw new Error(`Invalid scene id "${sceneId}".`);
-  if (args.some((item) => item.startsWith('--') && item !== '--scene')) throw new Error('The only supported option is --scene <scene-id>.');
-  return {id, sceneId};
+  return {id, sceneId, generate};
 }

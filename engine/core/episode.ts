@@ -3,7 +3,8 @@ import path from 'node:path';
 import {projectRoot, resolveAsset} from './assets.js';
 import {episodeSchema, sceneSchema, type EpisodeConfig, type SceneConfig} from './schema.js';
 import {createTimeline, totalDurationInFrames, type TimelineItem} from '../timeline/timeline.js';
-import {characterService} from '../character/CharacterService.js';
+import {characterService as defaultCharacterService, type CharacterService} from '../character/CharacterService.js';
+import type {CharacterPreparationOptions} from '../character/CharacterContext.js';
 import type {PreparedCharacter} from '../character/CharacterContext.js';
 
 export type PreparedSceneCharacter = SceneConfig['characters'][number] & {
@@ -36,6 +37,11 @@ export type LoadedEpisode = {
   durationInFrames: number;
 };
 
+export type EpisodeLoadingOptions = {
+  characterService?: CharacterService;
+  characterPreparationOptions?: CharacterPreparationOptions;
+};
+
 export function getEpisodeDirectory(id: string): string {
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
     throw new Error(`Invalid episode name "${id}". Use letters, numbers, underscores, and hyphens.`);
@@ -52,8 +58,13 @@ export async function readEpisodeConfig(episodeDir: string): Promise<EpisodeConf
   return parsed.data;
 }
 
-export async function loadEpisode(episodeId: string, selectedSceneId?: string): Promise<LoadedEpisode> {
+export async function loadEpisode(
+  episodeId: string,
+  selectedSceneId?: string,
+  options: EpisodeLoadingOptions = {},
+): Promise<LoadedEpisode> {
   const episodeDir = getEpisodeDirectory(episodeId);
+  const service = options.characterService ?? defaultCharacterService;
   const config = await readEpisodeConfig(episodeDir);
   if (config.id !== episodeId) {
     throw new Error(`Episode folder "${episodeId}" contains configuration for "${config.id}"`);
@@ -72,7 +83,7 @@ export async function loadEpisode(episodeId: string, selectedSceneId?: string): 
     if (selectedSceneId && parsed.data.id !== selectedSceneId) {
       throw new Error(`Scene file "${path.relative(episodeDir, scenePath)}" declares id "${parsed.data.id}", not "${selectedSceneId}"`);
     }
-    scenes.push(await resolveScene(parsed.data, episodeDir, config.fps));
+    scenes.push(await resolveScene(parsed.data, episodeDir, config.fps, service, options.characterPreparationOptions));
   }
   const sceneIds = scenes.map((scene) => scene.id);
   if (new Set(sceneIds).size !== sceneIds.length) {
@@ -120,7 +131,13 @@ export async function loadEpisode(episodeId: string, selectedSceneId?: string): 
   };
 }
 
-async function resolveScene(scene: SceneConfig, episodeDir: string, fps: number): Promise<ResolvedScene> {
+async function resolveScene(
+  scene: SceneConfig,
+  episodeDir: string,
+  fps: number,
+  service: CharacterService,
+  characterPreparationOptions: CharacterPreparationOptions = {},
+): Promise<ResolvedScene> {
   const [backgroundUrl, props, soundEffects, narrationAudioUrl, preparedCharacters] = await Promise.all([
     resolveAsset(scene.background, episodeDir),
     Promise.all(scene.props.map(async (prop) => ({
@@ -132,11 +149,11 @@ async function resolveScene(scene: SceneConfig, episodeDir: string, fps: number)
       url: await resolveAsset(effect.asset, episodeDir),
     }))),
     scene.narrationAudio ? resolveAsset(scene.narrationAudio, episodeDir) : undefined,
-    characterService.prepareMany(scene.characters, {
+    service.prepareMany(scene.characters, {
       episodeDir,
       sceneDurationInSeconds: scene.durationInSeconds,
       fps,
-    }),
+    }, characterPreparationOptions),
   ]);
   for (const effect of soundEffects) {
     if (effect.startInSeconds >= scene.durationInSeconds) {
@@ -167,7 +184,7 @@ export async function readJson(filePath: string, description: string): Promise<u
   }
 }
 
-async function findScenePath(episodeDir: string, config: EpisodeConfig, sceneId: string): Promise<string> {
+export async function findScenePath(episodeDir: string, config: EpisodeConfig, sceneId: string): Promise<string> {
   const candidates = config.scenes.map((scenePath) => resolveEpisodePath(episodeDir, scenePath));
   const matchingName = candidates.find((candidate) => {
     const base = path.basename(candidate, path.extname(candidate));
@@ -185,7 +202,7 @@ async function findScenePath(episodeDir: string, config: EpisodeConfig, sceneId:
   throw new Error(`Scene "${sceneId}" is not listed in episode "${config.id}". Available scene files: ${config.scenes.join(', ')}`);
 }
 
-function resolveEpisodePath(episodeDir: string, relativePath: string): string {
+export function resolveEpisodePath(episodeDir: string, relativePath: string): string {
   if (path.isAbsolute(relativePath)) {
     throw new Error(`Episode source path must be relative: "${relativePath}"`);
   }

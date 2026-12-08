@@ -32,6 +32,7 @@ export async function createEpisodePublicDirectory(
     character.outfitLayers.forEach(add);
     character.accessoryLayers.forEach(add);
     Object.values(character.rigParts).forEach(add);
+    Object.values(character.mouthShapes).forEach(add);
   }
 
   try {

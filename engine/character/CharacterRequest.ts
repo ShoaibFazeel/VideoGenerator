@@ -76,6 +76,7 @@ export const appearanceRequestSchema = z.object({
   outfit: z.string().min(1).max(64).optional(),
   accessories: z.array(z.string().min(1).max(64)).default([]),
   prompt: z.string().max(4000).optional(),
+  rig: z.enum(['prefer', 'required']).optional(),
 });
 
 export const characterRequestSchema = z.object({

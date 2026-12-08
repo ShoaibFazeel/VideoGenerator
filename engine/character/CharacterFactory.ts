@@ -64,7 +64,16 @@ export class CharacterFactory {
         }
       }
     }
+    const availableRigParts = rigParts;
     if (rigMode === 'flat') rigParts = {};
+    if (request.appearance?.rig === 'required' && rigMode !== 'rigged') {
+      const missing = (['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const)
+        .filter((part) => !availableRigParts[part]);
+      const reason = missing.length
+        ? `missing layers: ${missing.join(', ')}`
+        : appearance.compatibilityWarnings.join(' ') || 'the resolved appearance is flat';
+      throw new Error(`Character "${request.character}" appearance "${request.appearance.role ?? 'default'}" requires a complete compatible rig; ${reason}.`);
+    }
     const animations = request.animations.length > 0
       ? request.animations
       : request.animation === 'none'
