@@ -1,11 +1,23 @@
 import {readFile} from 'node:fs/promises';
 import path from 'node:path';
-import {loadCharacter, projectRoot, resolveAsset} from './assets.js';
+import {projectRoot, resolveAsset} from './assets.js';
 import {episodeSchema, sceneSchema, type EpisodeConfig, type SceneConfig} from './schema.js';
 import {createTimeline, totalDurationInFrames, type TimelineItem} from '../timeline/timeline.js';
+import {characterService} from '../character/CharacterService.js';
+import type {PreparedCharacter} from '../character/CharacterContext.js';
 
-export type ResolvedCharacter = Awaited<ReturnType<typeof loadCharacter>>;
-export type ResolvedScene = Omit<SceneConfig, 'props' | 'soundEffects'> & {
+export type PreparedSceneCharacter = SceneConfig['characters'][number] & {
+  prepared: PreparedCharacter;
+};
+export type ResolvedCharacter = PreparedCharacter & {
+  name: string;
+  resolvedReferenceImage: string;
+  resolvedAngles: Record<string, string>;
+  resolvedExpressions: Record<string, string>;
+  resolvedClothing: Record<string, string>;
+};
+export type ResolvedScene = Omit<SceneConfig, 'props' | 'soundEffects' | 'characters'> & {
+  characters: PreparedSceneCharacter[];
   backgroundUrl: string;
   props: Array<SceneConfig['props'][number] & {url: string}>;
   soundEffects: Array<SceneConfig['soundEffects'][number] & {url: string}>;
@@ -60,7 +72,7 @@ export async function loadEpisode(episodeId: string, selectedSceneId?: string): 
     if (selectedSceneId && parsed.data.id !== selectedSceneId) {
       throw new Error(`Scene file "${path.relative(episodeDir, scenePath)}" declares id "${parsed.data.id}", not "${selectedSceneId}"`);
     }
-    scenes.push(await resolveScene(parsed.data, episodeDir));
+    scenes.push(await resolveScene(parsed.data, episodeDir, config.fps));
   }
   const sceneIds = scenes.map((scene) => scene.id);
   if (new Set(sceneIds).size !== sceneIds.length) {
@@ -68,32 +80,24 @@ export async function loadEpisode(episodeId: string, selectedSceneId?: string): 
   }
 
   const characters: Record<string, ResolvedCharacter> = {};
-  const characterActions = new Map<string, SceneConfig['characters']>();
-  for (const action of scenes.flatMap((scene) => scene.characters)) {
-    const actions = characterActions.get(action.character) ?? [];
-    actions.push(action);
-    characterActions.set(action.character, actions);
-  }
-  for (const [id, actions] of characterActions) {
-    characters[id] = await loadCharacter(id, episodeDir, actions);
+  for (const scene of scenes) {
+    for (const action of scene.characters) {
+      if (characters[action.character]) continue;
+      const prepared = action.prepared;
+      const outfitName = action.appearance?.outfit ?? action.clothing;
+      characters[action.character] = {
+        ...prepared,
+        name: prepared.displayName,
+        resolvedReferenceImage: prepared.referenceImage,
+        resolvedAngles: {[prepared.angle]: prepared.baseImage},
+        resolvedExpressions: prepared.expressionImage ? {[prepared.expression]: prepared.expressionImage} : {},
+        resolvedClothing: outfitName && prepared.outfitLayers[0] ? {[outfitName]: prepared.outfitLayers[0]} : {},
+      };
+    }
   }
   for (const scene of scenes) {
     if (scene.fontFamily && !config.fonts[scene.fontFamily]) {
       throw new Error(`Font "${scene.fontFamily}" is not declared in episode "${episodeId}"`);
-    }
-    for (const action of scene.characters) {
-      const character = characters[action.character];
-      const expression = action.expression ?? character.defaultExpression;
-      const angle = action.angle ?? character.defaultAngle;
-      if (action.expression && !character.resolvedExpressions[expression]) {
-        throw new Error(`Character "${action.character}" has no expression "${expression}" referenced by scene "${scene.id}"`);
-      }
-      if (action.angle && !character.resolvedAngles[angle]) {
-        throw new Error(`Character "${action.character}" has no angle "${angle}" referenced by scene "${scene.id}"`);
-      }
-      if (action.clothing && !character.resolvedClothing[action.clothing]) {
-        throw new Error(`Character "${action.character}" has no clothing variation "${action.clothing}" referenced by scene "${scene.id}"`);
-      }
     }
   }
 
@@ -116,8 +120,8 @@ export async function loadEpisode(episodeId: string, selectedSceneId?: string): 
   };
 }
 
-async function resolveScene(scene: SceneConfig, episodeDir: string): Promise<ResolvedScene> {
-  const [backgroundUrl, props, soundEffects, narrationAudioUrl] = await Promise.all([
+async function resolveScene(scene: SceneConfig, episodeDir: string, fps: number): Promise<ResolvedScene> {
+  const [backgroundUrl, props, soundEffects, narrationAudioUrl, preparedCharacters] = await Promise.all([
     resolveAsset(scene.background, episodeDir),
     Promise.all(scene.props.map(async (prop) => ({
       ...prop,
@@ -128,13 +132,25 @@ async function resolveScene(scene: SceneConfig, episodeDir: string): Promise<Res
       url: await resolveAsset(effect.asset, episodeDir),
     }))),
     scene.narrationAudio ? resolveAsset(scene.narrationAudio, episodeDir) : undefined,
+    characterService.prepareMany(scene.characters, {
+      episodeDir,
+      sceneDurationInSeconds: scene.durationInSeconds,
+      fps,
+    }),
   ]);
   for (const effect of soundEffects) {
     if (effect.startInSeconds >= scene.durationInSeconds) {
       throw new Error(`Sound effect "${effect.asset}" starts after scene "${scene.id}" ends`);
     }
   }
-  return {...scene, backgroundUrl, props, soundEffects, narrationAudioUrl};
+  return {
+    ...scene,
+    characters: scene.characters.map((action, index) => ({...action, prepared: preparedCharacters[index]})),
+    backgroundUrl,
+    props,
+    soundEffects,
+    narrationAudioUrl,
+  };
 }
 
 export async function readJson(filePath: string, description: string): Promise<unknown> {

@@ -1,17 +1,7 @@
 import {z} from 'zod';
+import {characterRequestSchema} from '../character/CharacterRequest.js';
 
 const assetReference = z.string().min(1);
-
-export const characterActionSchema = z.object({
-  character: z.string().min(1),
-  x: z.number().min(-100).max(200).default(50),
-  y: z.number().min(-100).max(200).default(55),
-  scale: z.number().positive().max(5).default(1),
-  expression: z.string().optional(),
-  angle: z.string().optional(),
-  clothing: z.string().optional(),
-  animation: z.enum(['none', 'fade-in', 'slide-in-left', 'slide-in-right', 'bob', 'wave']).default('none'),
-});
 
 export const sceneSchema = z.object({
   id: z.string().regex(/^[a-zA-Z0-9_-]+$/),
@@ -31,7 +21,7 @@ export const sceneSchema = z.object({
     startY: z.number().default(0),
     endY: z.number().default(0),
   }).optional(),
-  characters: z.array(characterActionSchema).default([]),
+  characters: z.array(characterRequestSchema).default([]),
   props: z.array(z.object({
     asset: assetReference,
     x: z.number().default(50),
@@ -69,22 +59,5 @@ export const episodeSchema = z.object({
   }).default({codec: 'h264', crf: 20}),
 });
 
-export const characterSchema = z.object({
-  id: z.string().min(1),
-  name: z.string().min(1),
-  referenceImage: assetReference,
-  defaultExpression: z.string().min(1),
-  defaultAngle: z.string().min(1),
-  angles: z.record(z.string(), assetReference),
-  expressions: z.record(z.string(), assetReference),
-  clothing: z.record(z.string(), assetReference).default({}),
-  voice: z.object({
-    description: z.string().default(''),
-    language: z.string().default('en'),
-  }).optional(),
-  animations: z.array(z.enum(['none', 'fade-in', 'slide-in-left', 'slide-in-right', 'bob', 'wave'])).default([]),
-});
-
 export type EpisodeConfig = z.infer<typeof episodeSchema>;
 export type SceneConfig = z.infer<typeof sceneSchema>;
-export type CharacterConfig = z.infer<typeof characterSchema>;

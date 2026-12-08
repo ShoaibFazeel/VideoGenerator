@@ -15,6 +15,53 @@
   "clothing": {
     "teal-jacket": "shared:characters/guide/teal-jacket.svg"
   },
+  "identityDescription": "Pip has a warm orange round face, short dark-purple side-swept hair, and a friendly compact silhouette.",
+  "styleDescription": "Clean, colorful flat vector illustration with rounded shapes and soft shading.",
+  "mouthAnchor": {
+    "x": 180,
+    "y": 220,
+    "width": 24,
+    "height": 18,
+    "color": "#a93f50"
+  },
+  "rig": {
+    "parts": {
+      "head": "shared:characters/guide/rig/head.svg",
+      "torso": "shared:characters/guide/rig/torso.svg",
+      "leftArm": "shared:characters/guide/rig/leftArm.svg",
+      "rightArm": "shared:characters/guide/rig/rightArm.svg",
+      "leftLeg": "shared:characters/guide/rig/leftLeg.svg",
+      "rightLeg": "shared:characters/guide/rig/rightLeg.svg"
+    },
+    "pivots": {
+      "head": {"x": 50, "y": 43},
+      "torso": {"x": 50, "y": 50},
+      "leftArm": {"x": 31, "y": 55},
+      "rightArm": {"x": 69, "y": 55},
+      "leftLeg": {"x": 42, "y": 80},
+      "rightLeg": {"x": 58, "y": 80}
+    }
+  },
+  "appearances": {
+    "scientist": {
+      "outfits": {
+        "lab-coat": "shared:characters/guide/appearances/scientist/lab-coat.svg"
+      },
+      "accessories": {
+        "glasses": "shared:characters/guide/appearances/scientist/glasses.svg",
+        "flask": "shared:characters/guide/appearances/scientist/flask.svg"
+      }
+    },
+    "pirate": {
+      "outfits": {
+        "pirate-clothes": "shared:characters/guide/appearances/pirate/pirate-clothes.svg"
+      },
+      "accessories": {
+        "pirate-hat": "shared:characters/guide/appearances/pirate/pirate-hat.svg",
+        "eye-patch": "shared:characters/guide/appearances/pirate/eye-patch.svg"
+      }
+    }
+  },
   "voice": {
     "description": "Bright, friendly, conversational",
     "language": "en"

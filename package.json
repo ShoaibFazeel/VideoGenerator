@@ -11,7 +11,13 @@
     "video:render": "tsx cli/index.ts render",
     "video:list": "tsx cli/index.ts list",
     "video:assets": "tsx cli/index.ts assets",
-    "test": "tsx --test tests/framework.test.ts"
+    "video:characters": "tsx cli/index.ts characters",
+    "video:animations": "tsx cli/index.ts animations",
+    "video:character-validate": "tsx cli/index.ts character-validate",
+    "video:character-prepare": "tsx cli/index.ts character-prepare",
+    "video:appearances": "tsx cli/index.ts appearances",
+    "video:appearance-invalidate": "tsx cli/index.ts appearance-invalidate",
+    "test": "tsx --test tests/framework.test.ts tests/character.test.ts"
   },
   "dependencies": {
     "@remotion/bundler": "4.0.549",

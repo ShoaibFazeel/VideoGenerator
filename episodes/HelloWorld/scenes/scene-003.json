@@ -22,8 +22,16 @@
       "y": 55,
       "scale": 0.8,
       "expression": "happy",
-      "clothing": "teal-jacket",
-      "animation": "slide-in-right"
+      "appearance": {
+        "role": "pirate",
+        "outfit": "pirate-clothes",
+        "accessories": ["pirate-hat", "eye-patch"]
+      },
+      "animations": [
+        {"type": "walk", "start": 0, "duration": 2.5, "direction": "left"},
+        {"type": "wave", "start": 2.5, "duration": 5.5, "loop": true},
+        {"type": "talk", "start": 2.5, "duration": 4, "loop": true}
+      ]
     }
   ],
   "props": [
@@ -36,7 +44,6 @@
       "rotation": -12
     }
   ],
-  "props": [],
   "dialogue": {
     "speaker": "Pip",
     "text": "We can change expressions, costumes, camera, and props."

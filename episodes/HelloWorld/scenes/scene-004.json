@@ -22,7 +22,10 @@
       "y": 53,
       "scale": 0.77,
       "expression": "happy",
-      "animation": "bob"
+      "animations": [
+        {"type": "idle", "start": 0, "duration": 8, "loop": true},
+        {"type": "talk", "start": 0.5, "duration": 3.5, "loop": true}
+      ]
     }
   ],
   "props": [

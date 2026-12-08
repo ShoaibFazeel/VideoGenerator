@@ -29,14 +29,15 @@ The first render downloads Remotion's Chromium headless shell if it is not alrea
 assets/
   audio/                         Shared sound effects and voice recordings
   backgrounds/                   Reusable SVG backgrounds
-  characters/<id>/               Character JSON, reference art, expressions, angles, clothing
+  characters/<id>/               Character definitions, art, rigs, manual/generated appearances
   fonts/                         Reusable font files
   music/                         Reusable music
   props/                         Reusable objects
 cli/index.ts                     npm command dispatcher
 docs/                            Architecture and format notes
 engine/
-  animation/                     Character animation presets
+  animation/                     Legacy animation hook adapter
+  character/                     Character middleware, appearance/cache/provider, frame behaviors
   audio/                         Music, narration, and sound-effect tracks
   camera/                        Camera transform calculations
   core/                          Schemas, episode loading, and asset resolution
@@ -64,7 +65,7 @@ Only `HelloWorld` is included initially. The `video:new` generator creates the s
 1. The CLI reads only the requested `episode.json`.
 2. The episode loader validates its settings, resolves its scene list, and loads either the requested scene or the listed scenes for a complete episode.
 3. Asset references beginning with `shared:` resolve under the root `assets/` library. Other references resolve inside that episode. Path traversal outside either root is rejected.
-4. The loader prepares a frame-based timeline and the referenced character data.
+4. The loader prepares each requested character through the shared CharacterService, resolving only that scene's expressions, role layers, rig layers, and cached appearance assets.
 5. Remotion renders the shared `EpisodeVideo` composition. Scene components render backgrounds, props, positioned characters, dialogue, narration, camera movement, animation, and transitions.
 6. Preview and render operations copy only the resolved media for that episode into a temporary public directory. They do not bundle or load other episodes. Temporary preview media is removed when Studio closes; rendered MP4s and render manifests stay in that episode's `output/`.
 
@@ -120,7 +121,49 @@ Run `npm run video:assets` to list registered characters and the shared library 
 
 ### Expressions, angles, clothing, and animation
 
-Add transparent face/expression overlays and angle/base images to the `expressions`, `angles`, and `clothing` maps in `character.json`. Keep map keys stable because scene JSON refers to them. To add an animation preset, extend the typed animation schema and `engine/animation/useCharacterAnimation.ts`; available presets are `none`, `fade-in`, `slide-in-left`, `slide-in-right`, `bob`, and `wave`.
+Add transparent face/expression overlays and angle/base images to the `expressions`, `angles`, and `clothing` maps in `character.json`. Keep map keys stable because scene JSON refers to them. Optional `appearances` map roles to reusable outfits and accessories. The original single `animation` property remains supported; new scene files can sequence timed entries in `animations`.
+
+### Character middleware and appearance variants
+
+The application-facing API is `CharacterService`; episode code describes desired identity, appearance, expression, and actions while the middleware validates and prepares assets before rendering. Read the full [Character Middleware guide](engine/character/README.md) for asset conventions, provider integration, caching, limitations, and animation extension.
+
+An episode can use the same character in different roles without changing its shared definition:
+
+```json
+{
+  "character": "guide",
+  "appearance": {"role": "scientist", "outfit": "lab-coat", "accessories": ["glasses", "flask"]},
+  "expression": "curious",
+  "animations": [
+    {"type": "walk", "start": 0, "duration": 2, "direction": "right"},
+    {"type": "talk", "start": 2, "duration": 4, "loop": true}
+  ]
+}
+```
+
+The `guide` character also demonstrates the manual `pirate` role. Both run without AI credentials. To validate a character or view the animation registry:
+
+```powershell
+npm run video:character-validate -- guide
+npm run video:animations
+```
+
+To explicitly prepare an existing manual appearance:
+
+```powershell
+npm run video:character-prepare -- guide --role scientist --outfit lab-coat --accessory glasses --accessory flask
+```
+
+AI generation is optional and is never called while Remotion renders frames. A provider plugin must be selected explicitly using `CHARACTER_ASSET_PROVIDER_MODULE`, and generation must be requested with `--generate`:
+
+```powershell
+$env:CHARACTER_ASSET_PROVIDER_MODULE = "tools/providers/my-character-provider.js"
+npm run video:character-prepare -- guide --role astronaut --outfit silver-suit --accessory helmet --generate
+npm run video:appearances -- guide
+npm run video:appearance-invalidate -- guide <cache-key>
+```
+
+The plugin reads its own vendor credentials from environment variables. No provider or API key is required for the existing HelloWorld episode. Generated SVGs are validated and saved as reusable assets under the character's `generated/appearances/`; original character files are never overwritten.
 
 ## Adding backgrounds and props
 
@@ -280,6 +323,9 @@ Set `width`, `height`, and `fps` in the requested episode's `episode.json`; thos
 - **Episode or scene not found:** run `npm run video:list`; check the episode ID and that the scene file is listed in `episode.json`.
 - **Missing asset:** use a `shared:` path relative to `assets/`, or a normal path relative to that episode. Run `npm run video:validate -- <EpisodeName>` to see the unresolved reference.
 - **Invalid character expression/clothing:** verify the scene key exists in that character's `character.json`.
+- **Missing character or appearance:** run `npm run video:characters` and `npm run video:character-validate -- <character-id>`; confirm the role, outfit, accessory, and expression keys are defined.
+- **AI provider not configured:** rendering uses only manual or cached assets. To generate a missing role, set `CHARACTER_ASSET_PROVIDER_MODULE` to a provider plugin and add `--generate`; provider credentials belong in that provider's environment configuration.
+- **Generated appearance rejected or not articulated:** check the SVG validation error and provider response. A flat SVG stays flat; provide all six aligned `rig.parts` SVG layers to enable limb movement.
 - **Preview fails to start:** check that port 3000 is available and use the exact `video:preview` command; the CLI starts Remotion Studio with the selected episode's media.
 - **First render is slow or fails to start:** allow the initial Chromium download, then retry. Check Node.js is version 20 or newer and run `npm install` if dependencies are missing.
 - **Render settings seem unchanged:** edit `episode.json`; `config/` is reserved and is not a second render-settings source.
@@ -291,11 +337,18 @@ Set `width`, `height`, and `fps` in the requested episode's `episode.json`; thos
 | --- | --- |
 | `npm install` | Install the pinned dependencies |
 | `npm run build` | Type-check the TypeScript framework |
-| `npm test` | Run focused asset-resolution and scene-isolation tests |
+| `npm test` | Run framework, middleware, caching, animation, and scene-isolation tests |
 | `npm run video:new -- MyEpisode` | Create an editable episode scaffold |
 | `npm run video:validate -- HelloWorld` | Validate the requested episode and all its scenes |
 | `npm run video:list` | List episodes with an `episode.json` |
 | `npm run video:assets` | List shared characters and asset-library categories |
+| `npm run video:characters` | List registered character IDs |
+| `npm run video:animations` | List registered animation behaviors |
+| `npm run video:character-validate -- guide` | Validate a character definition and all its configured assets |
+| `npm run video:character-prepare -- guide --role scientist --outfit lab-coat --accessory glasses` | Resolve/prepare a manual appearance |
+| `npm run video:character-prepare -- guide --role astronaut --generate` | Explicitly generate a missing appearance using the configured provider |
+| `npm run video:appearances -- guide` | List generated appearances and provider metadata |
+| `npm run video:appearance-invalidate -- guide <cache-key>` | Remove one generated cache entry for regeneration |
 | `npm run video:preview -- HelloWorld` | Open the complete episode in Remotion Studio |
 | `npm run video:preview -- HelloWorld --scene scene-001` | Preview one scene |
 | `npm run video:render -- HelloWorld` | Render the episode MP4 |

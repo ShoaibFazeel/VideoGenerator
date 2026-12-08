@@ -22,7 +22,10 @@
       "y": 54,
       "scale": 0.8,
       "expression": "neutral",
-      "animation": "wave"
+      "animations": [
+        {"type": "wave", "start": 0, "duration": 8, "loop": true},
+        {"type": "talk", "start": 0.4, "duration": 4.5, "loop": true}
+      ]
     }
   ],
   "props": [],

@@ -23,7 +23,10 @@
       "scale": 0.82,
       "expression": "happy",
       "clothing": "teal-jacket",
-      "animation": "wave"
+      "animations": [
+        {"type": "wave", "start": 0, "duration": 8, "loop": true},
+        {"type": "talk", "start": 0.5, "duration": 5, "loop": true}
+      ]
     }
   ],
   "props": [

@@ -5,6 +5,9 @@ import {createEpisode} from '../tools/createEpisode.js';
 import {previewEpisode} from '../tools/previewEpisode.js';
 import {renderEpisode} from '../tools/renderEpisode.js';
 import {validateEpisode} from '../tools/validateEpisode.js';
+import {characterService} from '../engine/character/CharacterService.js';
+import {characterRequestSchema} from '../engine/character/CharacterRequest.js';
+import {animationRegistry} from '../engine/character/animation/AnimationRegistry.js';
 
 const [command, ...args] = process.argv.slice(2);
 
@@ -22,6 +25,24 @@ try {
     case 'assets':
       await listAssets();
       break;
+    case 'characters':
+      await listCharacters();
+      break;
+    case 'animations':
+      console.log(animationRegistry.list().join('\n'));
+      break;
+    case 'character-validate':
+      await validateCharacter(args[0]);
+      break;
+    case 'character-prepare':
+      await prepareCharacter(args);
+      break;
+    case 'appearances':
+      await listAppearances(args[0]);
+      break;
+    case 'appearance-invalidate':
+      await invalidateAppearance(args);
+      break;
     case 'preview': {
       const {id, sceneId} = parseEpisodeAndScene(args);
       await previewEpisode(id, sceneId);
@@ -33,7 +54,7 @@ try {
       break;
     }
     default:
-      throw new Error('Usage: npm run video:<new|validate|preview|render|list|assets> -- [EpisodeName] [--scene scene-001]');
+      throw new Error('Usage: npm run video:<new|validate|preview|render|list|assets|characters|animations|character-validate|character-prepare|appearances|appearance-invalidate> -- [arguments]');
   }
 } catch (error) {
   console.error(`Error: ${error instanceof Error ? error.message : String(error)}`);
@@ -92,6 +113,93 @@ async function listAssets(): Promise<void> {
     const files = await listFiles(path.join(characterRoot, character.name));
     for (const file of files) console.log(`  ${path.posix.join('characters', character.name, file)}`);
   }
+}
+
+async function listCharacters(): Promise<void> {
+  const characters = await characterService.listCharacters();
+  console.log(characters.length ? characters.map(({id, name}) => `${id} — ${name}`).join('\n') : 'No characters registered.');
+}
+
+async function validateCharacter(characterId?: string): Promise<void> {
+  if (!characterId) throw new Error('Provide a character ID.');
+  const result = await characterService.validateCharacter(characterId);
+  console.log(`Character "${characterId}" is valid (${result.assets.length} assets checked).`);
+  for (const warning of result.warnings) console.warn(`Warning: ${warning}`);
+}
+
+async function prepareCharacter(args: string[]): Promise<void> {
+  const characterId = args[0];
+  if (!characterId) throw new Error('Provide a character ID.');
+  const options = parseCharacterOptions(args.slice(1));
+  if (!options.role) throw new Error('character-prepare requires --role <role>.');
+  const request = characterRequestSchema.parse({
+    character: characterId,
+    appearance: {
+      role: options.role,
+      outfit: options.outfit,
+      accessories: options.accessories,
+      prompt: options.prompt,
+    },
+    expression: options.expression,
+    animations: [],
+  });
+  const prepared = await characterService.prepare(request, {episodeDir: projectRoot, sceneDurationInSeconds: 1}, {
+    generateIfMissing: options.generate,
+    regenerate: options.force,
+  });
+  console.log(`Prepared ${characterId} / ${options.role}${prepared.cacheKey ? ` (cache ${prepared.cacheKey})` : ' (manual assets)'}.`);
+  for (const warning of prepared.compatibilityWarnings) console.warn(`Warning: ${warning}`);
+}
+
+async function listAppearances(characterId?: string): Promise<void> {
+  const appearances = await characterService.listGeneratedAppearances(characterId);
+  if (appearances.length === 0) {
+    console.log('No generated appearances found.');
+    return;
+  }
+  for (const appearance of appearances) {
+    console.log(`${appearance.characterId}/${appearance.role} ${appearance.cacheKey} (${appearance.provider}/${appearance.model}, ${appearance.createdAt}, ${appearance.rigMode})`);
+  }
+}
+
+async function invalidateAppearance(args: string[]): Promise<void> {
+  const characterId = args[0];
+  const cacheKey = args[1];
+  if (!characterId || !cacheKey) throw new Error('Usage: video:appearance-invalidate -- <characterId> <cacheKey>');
+  await characterService.invalidateAppearance(characterId, cacheKey);
+  console.log(`Removed cached appearance ${cacheKey} for "${characterId}".`);
+}
+
+function parseCharacterOptions(args: string[]): {
+  role?: string;
+  outfit?: string;
+  accessories: string[];
+  expression?: string;
+  prompt?: string;
+  generate: boolean;
+  force: boolean;
+} {
+  const result: ReturnType<typeof parseCharacterOptions> = {accessories: [], generate: false, force: false};
+  for (let index = 0; index < args.length; index += 1) {
+    const option = args[index];
+    if (option === '--generate') result.generate = true;
+    else if (option === '--force') {
+      result.force = true;
+      result.generate = true;
+    } else if (['--role', '--outfit', '--accessory', '--expression', '--prompt'].includes(option)) {
+      const value = args[index + 1];
+      if (!value || value.startsWith('--')) throw new Error(`${option} requires a value.`);
+      index += 1;
+      if (option === '--role') result.role = value;
+      if (option === '--outfit') result.outfit = value;
+      if (option === '--accessory') result.accessories.push(value);
+      if (option === '--expression') result.expression = value;
+      if (option === '--prompt') result.prompt = value;
+    } else {
+      throw new Error(`Unknown character option "${option}".`);
+    }
+  }
+  return result;
 }
 
 async function listFiles(directory: string): Promise<string[]> {

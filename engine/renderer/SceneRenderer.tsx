@@ -26,12 +26,14 @@ export function SceneRenderer({scene, episode, durationInFrames}: Props) {
       }}>
         <BackgroundRenderer src={scene.backgroundUrl} />
         <PropsRenderer props={scene.props} />
-        {scene.characters.map((action) => {
-          const character = episode.characters[action.character];
-          return character ? (
-            <CharacterRenderer key={action.character} action={action} character={character} durationInFrames={durationInFrames} />
-          ) : null;
-        })}
+        {scene.characters.map((action, index) => (
+          <CharacterRenderer
+            key={`${action.character}-${index}`}
+            character={action.prepared}
+            fps={episode.config.fps}
+            durationInFrames={durationInFrames}
+          />
+        ))}
       </div>
       {scene.dialogue ? (
         <div style={{

@@ -21,7 +21,8 @@ test('scene loading includes only the requested scene and its dependencies', asy
   assert.equal(scene.durationInFrames, 8 * scene.config.fps);
   assert.equal(Object.keys(scene.characters).length, 1);
   assert.deepEqual(Object.keys(scene.characters.guide.resolvedExpressions), ['curious']);
-  assert.deepEqual(Object.keys(scene.characters.guide.resolvedClothing), []);
+  assert.deepEqual(Object.keys(scene.characters.guide.resolvedClothing), ['lab-coat']);
+  assert.equal(scene.scenes[0].characters[0].prepared.appearance.role, 'scientist');
   assert.ok(scene.scenes[0].props[0].url.endsWith('assets/props/star.svg'));
 });
 

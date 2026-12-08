@@ -21,11 +21,17 @@ export async function createEpisodePublicDirectory(
     for (const prop of scene.props) add(prop.url);
     for (const effect of scene.soundEffects) add(effect.url);
   }
-  for (const character of Object.values(episode.characters)) {
-    add(character.resolvedReferenceImage);
-    Object.values(character.resolvedAngles).forEach(add);
-    Object.values(character.resolvedExpressions).forEach(add);
-    Object.values(character.resolvedClothing).forEach(add);
+  const preparedCharacters = [
+    ...Object.values(episode.characters),
+    ...episode.scenes.flatMap((scene) => scene.characters.map((action) => action.prepared)),
+  ];
+  for (const character of preparedCharacters) {
+    add(character.referenceImage);
+    add(character.baseImage);
+    add(character.expressionImage);
+    character.outfitLayers.forEach(add);
+    character.accessoryLayers.forEach(add);
+    Object.values(character.rigParts).forEach(add);
   }
 
   try {

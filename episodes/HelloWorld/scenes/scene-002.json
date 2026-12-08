@@ -22,7 +22,15 @@
       "y": 55,
       "scale": 0.78,
       "expression": "curious",
-      "animation": "slide-in-left"
+      "appearance": {
+        "role": "scientist",
+        "outfit": "lab-coat",
+        "accessories": ["glasses", "flask"]
+      },
+      "animations": [
+        {"type": "walk", "start": 0, "duration": 2.5, "direction": "right"},
+        {"type": "talk", "start": 2.5, "duration": 4, "loop": true}
+      ]
     }
   ],
   "props": [
