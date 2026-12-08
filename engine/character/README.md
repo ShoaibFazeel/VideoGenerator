@@ -57,6 +57,26 @@ const prepared = await characterService.prepare(request, {
 
 The returned `PreparedCharacter` includes local asset URLs, expression and role layers, position, rig information, normalized animation instructions, and compatibility warnings. `prepareMany(requests, context)` is used by scene loading. `listCharacters()`, `validateCharacter(id)`, `listGeneratedAppearances(id?)`, and `invalidateAppearance(id, cacheKey)` expose shared operations through the same service.
 
+To allow the middleware to prepare a missing appearance, pass the explicit policy through the same public service; application code still does not call the provider or cache directly:
+
+```ts
+const generatedPirate = await characterService.prepare({
+  character: 'guide',
+  appearance: {
+    role: 'pirate-generated',
+    outfit: 'pirate-clothes',
+    accessories: ['pirate-hat', 'eye-patch'],
+  },
+}, {
+  episodeDir: 'episodes/HelloWorld',
+  sceneDurationInSeconds: 8,
+}, {
+  generationPolicy: 'generate-if-missing',
+});
+```
+
+Set `OPENAI_API_KEY` in the process environment before this call. The `pirate-generated` role is intentionally distinct from the existing manual `pirate` variant, which the default policy reuses without contacting a provider.
+
 ## Character asset structure
 
 The library is under `assets/characters/<id>/`:
@@ -94,7 +114,7 @@ guide/
       ...
 ```
 
-Definitions retain the original fields (`id`, `name`, `referenceImage`, defaults, `angles`, `expressions`, `clothing`, `voice`, `animations`). New `accessories`, `appearances`, `rig`, identity/style descriptions, and `mouthAnchor` fields are optional, so older character JSON remains valid.
+Definitions retain the original fields (`id`, `name`, `referenceImage`, defaults, `angles`, `expressions`, `clothing`, `voice`, `animations`). New `accessories`, `appearances`, `rig`, identity/style descriptions, `mouthAnchor`, and `mouthShapes` fields are optional, so older character JSON remains valid.
 
 ### Base and layer SVG requirements
 
@@ -103,6 +123,7 @@ Definitions retain the original fields (`id`, `name`, `referenceImage`, defaults
 - To animate limbs, explicitly map all six transparent full-canvas layers: `head`, `torso`, `leftArm`, `rightArm`, `leftLeg`, and `rightLeg`. Every part uses the same viewBox and registration as the complete character.
 - A `data-part` marker in an SVG is inspected for diagnostics only. A flat SVG is not automatically separated or rigged. An incomplete rig renders the whole-character image and reports the limitation.
 - `mouthAnchor` locates the deterministic talking-mouth overlay in the character SVG's coordinate system. Adjust it for characters with different face layouts.
+- Optional `mouthShapes` maps viseme/shape keys (such as `AA`, `O`, and `rest`) to transparent SVG overlays registered to the same full-canvas viewBox.
 
 ## Appearance selection, generation, validation, and cache
 
@@ -130,65 +151,33 @@ npm run video:character-prepare -- guide --role scientist --outfit lab-coat --ac
 npm run video:character-prepare -- guide --role astronaut --outfit silver-suit --accessory helmet --generate
 ```
 
-Manual variants resolve without AI. Generation requires `--generate` and a configured provider. `--force` explicitly requests regeneration rather than reusing a matching generated cache entry:
+Manual variants resolve first and are never overwritten by generated assets. Generated cache entries are reused when compatible. To generate a missing role, pass `--generate`; `--force` explicitly requests a new cache entry instead of reusing a match:
 
 ```powershell
 npm run video:character-prepare -- guide --role astronaut --outfit silver-suit --generate --force
 ```
 
-Each generated cache entry is keyed by character identity/source art, role, outfit, accessories, prompt, provider, model, and generation settings. Output is written beneath that character's `generated/appearances/`; original files are never replaced. Metadata records the provider/model, prompt, source character and identity hash, settings, creation time, cache key, rig compatibility, and warnings. Generated SVGs are validated before they are stored or used. `npm run video:appearances -- guide` lists cache entries; `npm run video:appearance-invalidate -- guide <cache-key>` removes one entry so it can be prepared again.
+Preparation policy is available through the public service options as `generationPolicy: 'reuse' | 'generate-if-missing' | 'regenerate'`. The legacy `generateIfMissing` and `regenerate` booleans remain supported. Default `reuse` accepts a manual appearance or matching generated cache item and otherwise fails clearly. `generate-if-missing` only calls a configured provider when no compatible cache entry exists; `regenerate` always requests a fresh cache entry. These operations happen during preparation, never in React frame rendering.
+
+Each generated cache entry is fingerprinted with character identity, source SVG hash, role, outfit, accessories, exact prompt, provider ID, model, and generation settings. A provider/model/settings change cannot silently reuse the incompatible result. Output is written beneath that character's `generated/appearances/`; original files are never replaced. Metadata is checked against its fingerprint and records provider/model, prompt, source character identity, settings, creation time, cache key, rig compatibility, and compatibility warnings. `npm run video:appearances -- guide` lists cache entries; `npm run video:appearance-invalidate -- guide <cache-key>` removes one entry so it can be prepared again.
 
 ### Provider contract and configuration
 
-Providers implement `CharacterAssetProvider` from `engine/character/appearance/ai/CharacterAssetProvider.ts`; `CharacterAssetGenerator` loads and invokes the explicitly configured adapter. This working generic HTTP adapter expects the configured endpoint to accept the shown JSON request and return `{ "svg": "<complete SVG>", "layers": {} }`. A real provider module can translate that contract to any vendor without changing the engine:
+The built-in production adapter, `OpenAICharacterAssetProvider`, sends the base SVG, identity/style descriptions, role, outfit/accessories, and preservation prompt to the OpenAI Responses API. It requests strict structured JSON containing a complete SVG and either all six registered rig layers or `null`. It generates vector SVG text directly; no raster image is renamed to SVG and no raster vectorization is claimed. API errors, refusal, timeout, incomplete output, malformed JSON, and invalid schema are surfaced as errors.
 
-```ts
-import {z} from 'zod';
-import type {CharacterAssetProvider} from '../../engine/character/appearance/ai/CharacterAssetProvider.js';
-
-const rigPartNames = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const;
-
-const responseSchema = z.object({
-  svg: z.string().min(1),
-  layers: z.partialRecord(z.enum(rigPartNames), z.string()).optional(),
-});
-
-export const characterAssetProvider: CharacterAssetProvider = {
-  id: 'configured-http-svg-provider',
-  model: process.env.MY_SVG_PROVIDER_MODEL ?? 'configured',
-  generationSettings: {style: process.env.MY_SVG_PROVIDER_STYLE ?? 'default'},
-  async generateAppearance(request) {
-    const endpoint = process.env.MY_SVG_PROVIDER_URL;
-    if (!endpoint) throw new Error('MY_SVG_PROVIDER_URL is required');
-    const token = process.env.MY_SVG_PROVIDER_TOKEN;
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        ...(token ? {authorization: `Bearer ${token}`} : {}),
-      },
-      body: JSON.stringify(request),
-    });
-    if (!response.ok) throw new Error(`SVG provider returned HTTP ${response.status}`);
-    const result = responseSchema.safeParse(await response.json());
-    if (!result.success) throw new Error(`SVG provider returned an invalid response: ${result.error.message}`);
-    return result.data;
-  },
-};
-```
-
-Save it as `tools/providers/my-character-provider.ts`, configure that module path and the plugin's own endpoint/token environment variables. The middleware does not prescribe an AI vendor or API-key name:
+Set credentials in the process environment, not source files or episode JSON:
 
 ```powershell
-$env:CHARACTER_ASSET_PROVIDER_MODULE = "tools/providers/my-character-provider.ts"
-$env:MY_SVG_PROVIDER_URL = "https://your-provider.example/generate-svg"
-$env:MY_SVG_PROVIDER_TOKEN = "<provided securely by your environment>"
-npm run video:character-prepare -- guide --role astronaut --outfit silver-suit --generate
+$env:OPENAI_API_KEY = "<set securely in your shell or secret manager>"
+$env:OPENAI_CHARACTER_MODEL = "gpt-4.1-mini"
+npm run video:character-prepare -- guide --role pirate-generated --outfit pirate-clothes --accessory pirate-hat --accessory eye-patch --generate
 ```
 
-When using compiled JavaScript instead of the `tsx` CLI, set the environment variable to the compiled plugin module. No module means generation fails with an explicit configuration error. No provider is needed for existing assets or ordinary episode renders. Never place API keys in character JSON, scene JSON, or source code. The built-in test provider exists only in tests.
+`OPENAI_API_KEY` is required only for generation. `OPENAI_CHARACTER_MODEL` defaults to `gpt-4.1-mini`; optional `OPENAI_CHARACTER_MAX_OUTPUT_TOKENS` (integer 1024–32000) and `OPENAI_CHARACTER_TIMEOUT_MS` (integer 5000–600000) control output size and timeout. If no key is present, manual/cached rendering still works and an attempted generation reports the missing credential clearly.
 
-The provider receives the original SVG, identity and style notes, role, requested outfit/accessories, a preservation-oriented prompt, and generation settings. It can return a complete flat `svg` and optionally a `layers` map. Six valid layers produce a rigged appearance. Missing or partial layers use the valid complete SVG as a flat fallback and are reported in metadata; the system does not claim that a flat SVG is articulated.
+Custom providers remain replaceable without changing `CharacterService`. A module exporting a `CharacterAssetProvider` as default or `characterAssetProvider` can be selected with `CHARACTER_ASSET_PROVIDER_MODULE`; it takes precedence over the built-in provider. Each custom adapter declares a stable ID, model, relevant generation settings, and returns `{svg, layers?}`. Test providers are injected in automated tests; no success-shaped development mock is enabled in production.
+
+The cache validates the complete SVG document, standard `0 0 360 520` viewBox, local fragment references, all rig-layer SVGs, and identity/fingerprint metadata. An invalid layer or viewBox mismatch is listed in warnings and omitted. A complete valid SVG with absent/incomplete layers remains usable as a flat appearance; metadata explicitly lists missing rig parts, and the renderer does not claim it is rigged. Compatible registration is guaranteed only by the shared full-canvas contract; the engine cannot prove that generated vector shapes align semantically.
 
 ## Animation engine
 
@@ -208,7 +197,32 @@ Instructions use seconds for `start` and `duration`; `direction` is `left`, `rig
 }
 ```
 
-When `animations` is omitted or empty, the legacy single `animation` property continues to work. Animations compose deterministically in instruction order; translations/rotations add, scale multiplies, opacity takes the minimum, and per-part rotations add. The registry rejects duplicate registration and errors on unknown behavior types. To add a behavior, define an `AnimationBehavior` in the registry, register its `AnimationType`, add/validate its request fields if needed, and add focused frame-calculation tests.
+When `animations` is omitted or empty, the legacy single `animation` property continues to work. Each registered behavior declares per-property `add`, `replace`, or `multiply` composition and a numeric priority. Evaluations sort by ascending priority then original instruction order, making replacements deterministic. Built-ins add offsets and limb rotations, replace explicit scale/rotation/opacity/mouth values, and use a low-priority multiplicative idle scale so an explicit scale instruction wins. Thus walk + move, walk + wave, and walk + talk compose without one behavior erasing unrelated properties. Non-looping walk/run stop limb motion at the end but hold the final offset; loops use local frame phase and are deterministic.
+
+The registry rejects duplicate registration and errors on unknown behavior types. To add a behavior, define an `AnimationBehavior`, register it with property composition/priority, extend the `AnimationType` schema if needed, and add focused frame-calculation tests.
+
+### Talking and lip-sync cues
+
+The legacy `talk` behavior remains a deterministic mouth flap when no cue data is supplied. Optional `lipSync.cues` on a `talk` instruction accepts ordered timestamps relative to that talk instruction, shape/viseme keys, optional phoneme labels, and optional fallback mouth opening:
+
+```json
+{
+  "type": "talk",
+  "start": 2,
+  "duration": 3,
+  "loop": false,
+  "lipSync": {
+    "cues": [
+      {"timeSeconds": 0, "shape": "rest"},
+      {"timeSeconds": 0.12, "shape": "AA", "phoneme": "a"},
+      {"timeSeconds": 0.28, "shape": "O", "phoneme": "o"},
+      {"timeSeconds": 0.42, "shape": "rest"}
+    ]
+  }
+}
+```
+
+The current audio time chooses the latest cue whose timestamp has passed. A matching `mouthShapes` asset is rendered when defined; otherwise the configured `mouthAnchor` ellipse is used. These cues must come from supplied audio alignment/phoneme/viseme data to represent lip sync. The engine does not derive phonemes from audio; absent cue data, the flap is only a visual talking fallback.
 
 For flat artwork, locomotion and gestures move/rotate the complete image. Full limb motion is available only with all standardized rig layers. Animation never invokes AI.
 
@@ -239,7 +253,7 @@ Episode validation and render commands also validate and prepare only characters
 - **Missing SVG or invalid SVG:** run `npm run video:character-validate -- <id>`, then verify the exact file reference, complete `<svg>` root, positive `viewBox`, and absence of scripts, event handlers, or external image/style links.
 - **Unknown appearance, expression, outfit, or accessory:** ensure the scene key exists in that character's `character.json`; role-specific items belong under `appearances.<role>`.
 - **Unknown animation:** use `npm run video:animations` and check the `type` spelling and request schema.
-- **AI provider not configured:** ordinary manual/cached rendering does not need a provider. For generation, set `CHARACTER_ASSET_PROVIDER_MODULE`, set provider-specific environment variables, and pass `--generate` to `video:character-prepare`.
+- **AI provider not configured:** ordinary manual/cached rendering does not need a provider. For generation, set `OPENAI_API_KEY` or configure `CHARACTER_ASSET_PROVIDER_MODULE`, then pass `--generate` to `video:character-prepare`.
 - **Provider response or generated SVG rejected:** inspect the provider's HTTP/log output and return a real `{svg, layers?}` response. The complete SVG is required. Invalid layers are ignored with warnings and the valid complete SVG falls back to flat rendering; six valid, aligned SVG layers are required for articulation.
 - **Appearance does not move limbs:** check that every rig part is mapped and uses a transparent SVG with the same `0 0 360 520` viewBox. Flat art is intentionally animated as a complete image instead.
 - **Scene preview/render cannot load a prepared file:** run episode validation and confirm the generated cache is not manually removed while the render is in progress. Generation is preparation-time only; no network request is made per frame.
@@ -250,7 +264,7 @@ Run `npm run build` and `npm test`. The character tests cover legacy request par
 
 ## Current limitations
 
-- There is no built-in commercial AI provider. Applications must supply their own provider plugin.
+- The built-in OpenAI provider requires an API key and network access only during explicit appearance preparation; other vendors require a custom provider module.
 - An unrigged image cannot provide articulated limbs; the fallback is whole-image motion plus a configurable talking-mouth overlay.
 - Layered SVGs must use a consistent, complete viewBox and explicit part mappings. The middleware does not infer a skeleton, split arbitrary paths, or guarantee that generated layers align.
 - Expression variations are separate transparent overlays selected per scene; the current scene format does not schedule mid-scene expression changes.

@@ -23,6 +23,27 @@ export const animationTypes = [
 
 export const rigPartNames = ['head', 'torso', 'leftArm', 'rightArm', 'leftLeg', 'rightLeg'] as const;
 
+const lipSyncCueSchema = z.object({
+  timeSeconds: z.number().nonnegative(),
+  shape: z.string().min(1).max(64),
+  phoneme: z.string().min(1).max(16).optional(),
+  mouthOpen: z.number().min(0).max(1).optional(),
+});
+
+const lipSyncTrackSchema = z.object({
+  cues: z.array(lipSyncCueSchema).max(10000),
+}).superRefine((track, context) => {
+  for (let index = 1; index < track.cues.length; index += 1) {
+    if (track.cues[index]!.timeSeconds < track.cues[index - 1]!.timeSeconds) {
+      context.addIssue({
+        code: 'custom',
+        path: ['cues', index, 'timeSeconds'],
+        message: 'Lip-sync cues must be ordered by nondecreasing audio timestamp.',
+      });
+    }
+  }
+});
+
 export const animationInstructionSchema = z.object({
   type: z.enum(animationTypes),
   start: z.number().nonnegative().default(0),
@@ -39,6 +60,15 @@ export const animationInstructionSchema = z.object({
   fromRotation: z.number().finite().optional(),
   toRotation: z.number().finite().optional(),
   dialogue: z.string().optional(),
+  lipSync: lipSyncTrackSchema.optional(),
+}).superRefine((instruction, context) => {
+  if (instruction.lipSync && instruction.type !== 'talk') {
+    context.addIssue({
+      code: 'custom',
+      path: ['lipSync'],
+      message: 'Lip-sync cue tracks are only supported on talk animations.',
+    });
+  }
 });
 
 export const appearanceRequestSchema = z.object({
@@ -67,3 +97,4 @@ export type RigPartName = typeof rigPartNames[number];
 export type AnimationInstruction = z.infer<typeof animationInstructionSchema>;
 export type AppearanceRequest = z.infer<typeof appearanceRequestSchema>;
 export type CharacterRequest = z.infer<typeof characterRequestSchema>;
+export type CharacterRequestInput = z.input<typeof characterRequestSchema>;

@@ -5,9 +5,16 @@ import {projectRoot} from '../../core/assets.js';
 import type {CharacterPreparationOptions, PreparedAppearance} from '../CharacterContext.js';
 import type {AppearanceRequest, CharacterRequest, RigPartName} from '../CharacterRequest.js';
 import type {CharacterDefinition} from '../CharacterRegistry.js';
-import {AppearanceCache, stableHash, type CachedAppearance} from './AppearanceCache.js';
+import {
+  AppearanceCache,
+  createAppearanceFingerprints,
+  createAppearanceRequestFingerprint,
+  stableHash,
+  type CachedAppearance,
+} from './AppearanceCache.js';
 import type {AppearanceGenerationRequest, CharacterAssetProvider} from './ai/CharacterAssetProvider.js';
 import {CharacterAssetGenerator} from './ai/CharacterAssetGenerator.js';
+import {validateSvg} from './validateSvg.js';
 
 export type ResolvedAppearance = PreparedAppearance & {
   rigParts: Partial<Record<RigPartName, string>>;
@@ -41,32 +48,77 @@ export class AppearanceManager {
 
     if (role && !variant) {
       const identity = await this.sourceIdentity(definition, sourceImage);
-      const fingerprint = stableHash({
-        sourceCharacter: definition.id,
-        sourceIdentityHash: identity.hash,
+      const prompt = this.createPrompt(definition, request, role, appearance, options.prompt);
+      const requestFingerprint = createAppearanceRequestFingerprint({
+        characterId: definition.id,
+        identityHash: identity.identityHash,
+        sourceSvgHash: identity.sourceSvgHash,
         role,
         outfit: appearance?.outfit ?? request.clothing,
-        accessories: [...new Set([...(appearance?.accessories ?? []), ...request.accessories])].sort(),
-        prompt: appearance?.prompt ?? options.prompt ?? '',
+        accessories: [...new Set([...(appearance?.accessories ?? []), ...request.accessories])],
+        prompt,
       });
-      cached = options.regenerate ? undefined : await this.cache.findLatest(definition.id, fingerprint);
+      const policy = options.generationPolicy
+        ?? (options.regenerate ? 'regenerate' : options.generateIfMissing ? 'generate-if-missing' : 'reuse');
+      let provider = await this.generator.getConfiguredProvider(options.provider);
+      if (policy !== 'reuse' && !provider) {
+        provider = await this.generator.requireProvider(options.provider);
+      }
+      const fingerprints = provider
+        ? createAppearanceFingerprints({
+            characterId: definition.id,
+            identityHash: identity.identityHash,
+            sourceSvgHash: identity.sourceSvgHash,
+            role,
+            outfit: appearance?.outfit ?? request.clothing,
+            accessories: [...new Set([...(appearance?.accessories ?? []), ...request.accessories])],
+            prompt,
+            providerId: provider.id,
+            model: provider.model,
+            generationSettings: provider.generationSettings ?? {},
+          })
+        : undefined;
+      const generationFingerprint = fingerprints?.generationFingerprint;
+      if (policy !== 'regenerate') {
+        cached = generationFingerprint
+          ? await this.cache.findLatest(definition.id, generationFingerprint)
+          : await this.cache.findLatestForAppearance(definition.id, requestFingerprint);
+      }
       if (!cached) {
-        if (!options.generateIfMissing) {
+        if (policy === 'reuse') {
+          const anyProviderCache = generationFingerprint
+            ? await this.cache.findLatestForAppearance(definition.id, requestFingerprint)
+            : undefined;
+          if (anyProviderCache) {
+            throw new Error(`Character "${definition.id}" has a cached "${role}" appearance, but it does not match the configured provider, model, or generation settings. Prepare it again with the current provider before rendering.`);
+          }
           throw new Error(`Character "${definition.id}" has no configured or cached "${role}" appearance. Generate it explicitly with the character preparation command or add a manual appearance preset.`);
         }
-        const existingGeneration = options.regenerate ? undefined : this.inFlight.get(fingerprint);
+        const existingGeneration = policy === 'regenerate' ? undefined : this.inFlight.get(generationFingerprint!);
         if (existingGeneration) {
           cached = await existingGeneration;
         } else {
-          const generation = this.generateAndCache(definition, request, role, appearance, identity, fingerprint, options);
-          if (options.regenerate) {
+          const generation = this.generateAndCache(
+            definition,
+            request,
+            role,
+            appearance,
+            identity,
+            requestFingerprint,
+            generationFingerprint!,
+            fingerprints!.sourceIdentityHash,
+            provider!,
+            prompt,
+            policy,
+          );
+          if (policy === 'regenerate') {
             cached = await generation;
           } else {
-            this.inFlight.set(fingerprint, generation);
+            this.inFlight.set(generationFingerprint!, generation);
             try {
               cached = await generation;
             } finally {
-              if (this.inFlight.get(fingerprint) === generation) this.inFlight.delete(fingerprint);
+              if (this.inFlight.get(generationFingerprint!) === generation) this.inFlight.delete(generationFingerprint!);
             }
           }
         }
@@ -136,7 +188,10 @@ export class AppearanceManager {
     await this.cache.invalidate(characterId, cacheKey);
   }
 
-  private async sourceIdentity(definition: CharacterDefinition, sourceImage: string): Promise<{source: string; hash: string}> {
+  private async sourceIdentity(
+    definition: CharacterDefinition,
+    sourceImage: string,
+  ): Promise<{source: string; identityHash: string; sourceSvgHash: string}> {
     const sourcePath = path.isAbsolute(sourceImage) ? sourceImage : path.resolve(projectRoot, sourceImage);
     let source: string;
     try {
@@ -144,7 +199,19 @@ export class AppearanceManager {
     } catch (error) {
       throw new Error(`Cannot read source character SVG "${sourceImage}": ${error instanceof Error ? error.message : String(error)}`);
     }
-    return {source, hash: stableHash({characterId: definition.id, identity: definition.identityDescription, source})};
+    validateSvg(source, `Source character "${definition.id}"`);
+    const identityHash = stableHash({
+      characterId: definition.id,
+      characterName: definition.name,
+      identityDescription: definition.identityDescription,
+      styleDescription: definition.styleDescription,
+    });
+    const sourceSvgHash = stableHash(source);
+    return {
+      source,
+      identityHash,
+      sourceSvgHash,
+    };
   }
 
   private async generateAndCache(
@@ -152,11 +219,14 @@ export class AppearanceManager {
     request: CharacterRequest,
     role: string,
     appearance: AppearanceRequest | undefined,
-    identity: {source: string; hash: string},
-    fingerprint: string,
-    options: CharacterPreparationOptions,
+    identity: {source: string; identityHash: string; sourceSvgHash: string},
+    requestFingerprint: string,
+    generationFingerprint: string,
+    sourceIdentityHash: string,
+    provider: CharacterAssetProvider,
+    prompt: string,
+    policy: 'generate-if-missing' | 'regenerate',
   ): Promise<CachedAppearance> {
-    const prompt = this.createPrompt(definition, request, role, appearance, options.prompt);
     const generationRequest: AppearanceGenerationRequest = {
       characterId: definition.id,
       characterName: definition.name,
@@ -167,11 +237,12 @@ export class AppearanceManager {
       accessories: [...new Set([...(appearance?.accessories ?? []), ...request.accessories])],
       prompt,
       sourceSvg: identity.source,
-      generationSettings: {},
+      generationSettings: provider.generationSettings ?? {},
     };
-    const generated = await this.generator.generate(generationRequest, options.provider);
+    const generated = await this.generator.generate(generationRequest, provider);
     return this.cache.write({
-      requestFingerprint: fingerprint,
+      requestFingerprint,
+      generationFingerprint,
       characterId: definition.id,
       role,
       outfit: generationRequest.outfit,
@@ -180,9 +251,11 @@ export class AppearanceManager {
       model: generated.provider.model,
       prompt,
       sourceCharacter: definition.id,
-      sourceIdentityHash: identity.hash,
+      sourceIdentityHash,
+      identityHash: identity.identityHash,
+      sourceSvgHash: identity.sourceSvgHash,
       generationSettings: generated.generationSettings,
-      forceNonce: options.regenerate ? randomUUID() : undefined,
+      forceNonce: policy === 'regenerate' ? randomUUID() : undefined,
     }, generated.assets.svg, generated.assets.layers);
   }
 

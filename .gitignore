@@ -7,3 +7,5 @@ build/
 episodes/*/output/.remotion-bundle/
 episodes/*/output/.*-public-*/
 episodes/*/output/preview*-props.json
+episodes/*/output/*
+!episodes/*/output/.gitkeep

@@ -36,6 +36,12 @@ export class CharacterFactory {
     const expressionImage = await this.registry.resolveVisual(expressionReference, context.episodeDir);
     const outfitLayers = await Promise.all(appearance.outfitLayers.map((reference) => this.registry.resolveVisual(reference, context.episodeDir)));
     const accessoryLayers = await Promise.all(appearance.accessoryLayers.map((reference) => this.registry.resolveVisual(reference, context.episodeDir)));
+    const mouthShapes = Object.fromEntries(await Promise.all(
+      Object.entries(definition.mouthShapes).map(async ([shape, reference]) => [
+        shape,
+        await this.registry.resolveVisual(reference, context.episodeDir),
+      ] as const),
+    ));
     let rigParts = Object.fromEntries(await Promise.all(
       Object.entries(appearance.rigParts).map(async ([part, reference]) => [
         part,
@@ -95,6 +101,7 @@ export class CharacterFactory {
       rigParts,
       rigPivots: definition.rig?.pivots ?? {},
       mouthAnchor: definition.mouthAnchor,
+      mouthShapes,
       rigMode,
       animations,
       compatibilityWarnings,

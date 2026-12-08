@@ -11,6 +11,16 @@ export class CharacterAssetGenerator {
     private readonly providerLoader: () => Promise<CharacterAssetProvider> = () => loadCharacterAssetProvider(),
   ) {}
 
+  async getConfiguredProvider(providerOverride?: CharacterAssetProvider): Promise<CharacterAssetProvider | undefined> {
+    if (providerOverride) return providerOverride;
+    if (!process.env.CHARACTER_ASSET_PROVIDER_MODULE && !process.env.OPENAI_API_KEY) return undefined;
+    return this.providerLoader();
+  }
+
+  async requireProvider(providerOverride?: CharacterAssetProvider): Promise<CharacterAssetProvider> {
+    return providerOverride ?? await this.providerLoader();
+  }
+
   async generate(
     request: AppearanceGenerationRequest,
     providerOverride?: CharacterAssetProvider,
@@ -19,7 +29,7 @@ export class CharacterAssetGenerator {
     assets: GeneratedCharacterAssets;
     generationSettings: Record<string, string | number | boolean>;
   }> {
-    const provider = providerOverride ?? await this.providerLoader();
+    const provider = await this.requireProvider(providerOverride);
     const generationSettings = provider.generationSettings ?? request.generationSettings ?? {};
     const assets = await provider.generateAppearance({...request, generationSettings});
     if (!assets || typeof assets.svg !== 'string' || (assets.layers !== undefined && (typeof assets.layers !== 'object' || assets.layers === null || Array.isArray(assets.layers)))) {

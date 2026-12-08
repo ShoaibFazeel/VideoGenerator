@@ -21,6 +21,7 @@ export type PreparedCharacter = {
   rigParts: Partial<Record<RigPartName, string>>;
   rigPivots: Partial<Record<RigPartName, {x: number; y: number}>>;
   mouthAnchor: {x: number; y: number; width: number; height: number; color: string};
+  mouthShapes: Record<string, string>;
   rigMode: 'rigged' | 'flat';
   animations: AnimationInstruction[];
   compatibilityWarnings: string[];
@@ -28,6 +29,7 @@ export type PreparedCharacter = {
 };
 
 export type CharacterPreparationOptions = {
+  generationPolicy?: 'reuse' | 'generate-if-missing' | 'regenerate';
   generateIfMissing?: boolean;
   regenerate?: boolean;
   prompt?: string;

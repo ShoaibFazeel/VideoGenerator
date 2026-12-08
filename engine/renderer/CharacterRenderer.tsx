@@ -46,7 +46,9 @@ export function CharacterRenderer({character, fps, durationInFrames}: Props) {
       {character.expressionImage
         ? <Img src={staticFile(character.expressionImage)} style={imageStyle} />
         : null}
-      {animation.mouthOpen > 0
+      {animation.mouthShape && character.mouthShapes[animation.mouthShape]
+        ? <Img src={staticFile(character.mouthShapes[animation.mouthShape]!)} style={imageStyle} />
+        : animation.mouthOpen > 0
         ? <svg viewBox="0 0 360 520" style={imageStyle} aria-hidden>
             <ellipse
               cx={character.mouthAnchor.x}

@@ -31,6 +31,7 @@ export const characterDefinitionSchema = z.object({
     parts: z.partialRecord(z.enum(rigPartNames), assetReference).default({}),
     pivots: z.partialRecord(z.enum(rigPartNames), pivotSchema).default({}),
   }).optional(),
+  mouthShapes: z.record(z.string().min(1), assetReference).default({}),
   mouthAnchor: z.object({
     x: z.number().min(0).max(360).default(180),
     y: z.number().min(0).max(520).default(220),
@@ -110,6 +111,7 @@ export class CharacterRegistry {
       Object.values(variant.accessories).forEach((value) => references.add(value));
     }
     Object.values(definition.rig?.parts ?? {}).forEach((value) => references.add(value));
+    Object.values(definition.mouthShapes).forEach((value) => references.add(value));
 
     const resolved = await Promise.all([...references].map((reference) => this.resolveVisual(reference, projectRoot)));
     const warnings: string[] = [];

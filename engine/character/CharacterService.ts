@@ -1,25 +1,33 @@
 import type {CharacterPreparationContext, CharacterPreparationOptions, PreparedCharacter} from './CharacterContext.js';
-import type {CharacterRequest} from './CharacterRequest.js';
+import {characterRequestSchema, type CharacterRequestInput} from './CharacterRequest.js';
 import {CharacterFactory} from './CharacterFactory.js';
 import {CharacterRegistry} from './CharacterRegistry.js';
+import {projectRoot} from '../core/assets.js';
 
 export class CharacterService {
+  private readonly defaultContext: CharacterPreparationContext = {
+    episodeDir: projectRoot,
+    sceneDurationInSeconds: 1,
+    fps: 30,
+  };
+
   constructor(
     private readonly factory = new CharacterFactory(),
     private readonly registry = new CharacterRegistry(),
   ) {}
 
   async prepare(
-    request: CharacterRequest,
-    context: CharacterPreparationContext,
+    request: CharacterRequestInput,
+    context: CharacterPreparationContext = this.defaultContext,
     options: CharacterPreparationOptions = {},
   ): Promise<PreparedCharacter> {
-    return this.factory.prepare(request, context, options);
+    const parsedRequest = characterRequestSchema.parse(request);
+    return this.factory.prepare(parsedRequest, context, options);
   }
 
   async prepareMany(
-    requests: CharacterRequest[],
-    context: CharacterPreparationContext,
+    requests: CharacterRequestInput[],
+    context: CharacterPreparationContext = this.defaultContext,
     options: CharacterPreparationOptions = {},
   ): Promise<PreparedCharacter[]> {
     return Promise.all(requests.map((request) => this.prepare(request, context, options)));

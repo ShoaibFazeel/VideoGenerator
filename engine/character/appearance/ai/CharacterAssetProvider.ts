@@ -1,4 +1,8 @@
+import path from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {projectRoot} from '../../../core/assets.js';
 import type {RigPartName} from '../../CharacterRequest.js';
+import {OpenAICharacterAssetProvider} from './OpenAICharacterAssetProvider.js';
 
 export type AppearanceGenerationRequest = {
   characterId: string;
@@ -29,7 +33,8 @@ export async function loadCharacterAssetProvider(
   moduleReference = process.env.CHARACTER_ASSET_PROVIDER_MODULE,
 ): Promise<CharacterAssetProvider> {
   if (!moduleReference) {
-    throw new Error('No AI character asset provider is configured. Set CHARACTER_ASSET_PROVIDER_MODULE to a provider module before requesting generation.');
+    if (process.env.OPENAI_API_KEY) return new OpenAICharacterAssetProvider();
+    throw new Error('No AI character asset provider is configured. Set OPENAI_API_KEY to use the built-in OpenAI provider or set CHARACTER_ASSET_PROVIDER_MODULE to a custom provider module.');
   }
   const moduleUrl = moduleReference.startsWith('file:')
     ? moduleReference
@@ -46,10 +51,6 @@ export async function loadCharacterAssetProvider(
   }
   return provider;
 }
-
-import path from 'node:path';
-import {pathToFileURL} from 'node:url';
-import {projectRoot} from '../../../core/assets.js';
 
 function resolve(moduleReference: string): string {
   return path.isAbsolute(moduleReference) ? moduleReference : path.resolve(projectRoot, moduleReference);

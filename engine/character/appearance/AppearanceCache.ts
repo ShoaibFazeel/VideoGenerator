@@ -9,6 +9,7 @@ import {z} from 'zod';
 export type AppearanceMetadata = {
   cacheKey: string;
   requestFingerprint: string;
+  generationFingerprint: string;
   characterId: string;
   role: string;
   outfit?: string;
@@ -18,6 +19,8 @@ export type AppearanceMetadata = {
   prompt: string;
   sourceCharacter: string;
   sourceIdentityHash: string;
+  identityHash: string;
+  sourceSvgHash: string;
   createdAt: string;
   rigMode: 'rigged' | 'flat';
   compatibilityWarnings: string[];
@@ -26,6 +29,7 @@ export type AppearanceMetadata = {
 const appearanceMetadataSchema = z.object({
   cacheKey: z.string().regex(/^[a-f0-9]{64}$/),
   requestFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+  generationFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
   characterId: z.string().regex(/^[a-zA-Z0-9_-]+$/),
   role: z.string().min(1),
   outfit: z.string().optional(),
@@ -35,6 +39,8 @@ const appearanceMetadataSchema = z.object({
   prompt: z.string(),
   sourceCharacter: z.string().min(1),
   sourceIdentityHash: z.string().regex(/^[a-f0-9]{64}$/),
+  identityHash: z.string().regex(/^[a-f0-9]{64}$/),
+  sourceSvgHash: z.string().regex(/^[a-f0-9]{64}$/),
   createdAt: z.string().min(1),
   rigMode: z.enum(['rigged', 'flat']),
   compatibilityWarnings: z.array(z.string()),
@@ -50,6 +56,52 @@ export type CachedAppearance = {
 
 export function stableHash(value: unknown): string {
   return createHash('sha256').update(stableStringify(value)).digest('hex');
+}
+
+export type AppearanceFingerprintInput = {
+  characterId: string;
+  identityHash: string;
+  sourceSvgHash: string;
+  role: string;
+  outfit?: string;
+  accessories: string[];
+  prompt: string;
+  providerId: string;
+  model: string;
+  generationSettings: Record<string, string | number | boolean>;
+};
+
+export function createAppearanceRequestFingerprint(input: Pick<
+  AppearanceFingerprintInput,
+  'characterId' | 'identityHash' | 'sourceSvgHash' | 'role' | 'outfit' | 'accessories' | 'prompt'
+>): string {
+  return stableHash({
+    characterId: input.characterId,
+    identityHash: input.identityHash,
+    sourceSvgHash: input.sourceSvgHash,
+    role: input.role,
+    outfit: input.outfit,
+    accessories: [...new Set(input.accessories)].sort(),
+    prompt: input.prompt,
+  });
+}
+
+export function createAppearanceFingerprints(input: AppearanceFingerprintInput): {
+  requestFingerprint: string;
+  generationFingerprint: string;
+  sourceIdentityHash: string;
+} {
+  const requestFingerprint = createAppearanceRequestFingerprint(input);
+  return {
+    requestFingerprint,
+    generationFingerprint: stableHash({
+      requestFingerprint,
+      providerId: input.providerId,
+      model: input.model,
+      generationSettings: input.generationSettings,
+    }),
+    sourceIdentityHash: stableHash({identityHash: input.identityHash, sourceSvgHash: input.sourceSvgHash}),
+  };
 }
 
 function stableStringify(value: unknown): string {
@@ -68,7 +120,18 @@ export class AppearanceCache {
     this.root = path.resolve(assetRoot);
   }
 
-  async findLatest(characterId: string, requestFingerprint: string): Promise<CachedAppearance | undefined> {
+  async findLatest(characterId: string, generationFingerprint: string): Promise<CachedAppearance | undefined> {
+    return this.findMatching(characterId, (metadata) => metadata.generationFingerprint === generationFingerprint);
+  }
+
+  async findLatestForAppearance(characterId: string, requestFingerprint: string): Promise<CachedAppearance | undefined> {
+    return this.findMatching(characterId, (metadata) => metadata.requestFingerprint === requestFingerprint);
+  }
+
+  private async findMatching(
+    characterId: string,
+    matchesFingerprint: (metadata: AppearanceMetadata) => boolean,
+  ): Promise<CachedAppearance | undefined> {
     const directory = this.characterAppearanceRoot(characterId);
     let entries;
     try {
@@ -86,7 +149,7 @@ export class AppearanceCache {
         const parsed = appearanceMetadataSchema.safeParse(JSON.parse(await readFile(metadataPath, 'utf8')) as unknown);
         if (!parsed.success) throw new Error(parsed.error.message);
         const metadata = parsed.data;
-        if (metadata.requestFingerprint !== requestFingerprint) continue;
+        if (!matchesFingerprint(metadata)) continue;
         matches.push(await this.readCachedAppearance(directory, entry.name, metadata));
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') continue;
@@ -132,7 +195,11 @@ export class AppearanceCache {
     svg: string,
     layers: Partial<Record<RigPartName, string>> = {},
   ): Promise<CachedAppearance> {
+    this.verifyAppearanceMetadata(metadata);
     const baseValidation = validateSvg(svg, 'Generated character appearance');
+    if (!this.isStandardViewBox(baseValidation.viewBox)) {
+      throw new Error('Generated character SVG must use the standardized viewBox "0 0 360 520".');
+    }
     const validLayers: Partial<Record<RigPartName, string>> = {};
     const layerWarnings: string[] = [];
     for (const [part, source] of Object.entries(layers)) {
@@ -153,18 +220,16 @@ export class AppearanceCache {
       && rigPartNames.every((part) => Boolean(validLayers[part]))
       ? 'rigged'
       : 'flat';
+    const missingParts = rigPartNames.filter((part) => !validLayers[part]);
     const compatibilityWarnings = [
       ...layerWarnings,
-      ...(rigMode === 'flat' && Object.keys(layers).length > 0
-        ? [`Generated appearance has ${Object.keys(validLayers).length} of ${rigPartNames.length} compatible rig layers or a non-standard viewBox; it will render as a flat SVG.`]
+      ...(rigMode === 'flat'
+        ? [`Generated appearance will render as a flat SVG; missing compatible rig parts: ${missingParts.length ? missingParts.join(', ') : '(none; the SVG viewBox is non-standard)'}.`]
         : []),
     ];
     const {cacheKey: requestedCacheKey, createdAt, forceNonce, ...metadataFields} = metadata;
     const cacheKey = requestedCacheKey ?? stableHash({
-      requestFingerprint: metadataFields.requestFingerprint,
-      provider: metadataFields.provider,
-      model: metadataFields.model,
-      generationSettings: metadataFields.generationSettings,
+      generationFingerprint: metadataFields.generationFingerprint,
       nonce: forceNonce,
     });
     if (!/^[a-f0-9]{64}$/.test(cacheKey)) throw new Error(`Invalid appearance cache key "${cacheKey}"`);
@@ -228,9 +293,13 @@ export class AppearanceCache {
 
   private async readCachedAppearance(root: string, key: string, metadata: AppearanceMetadata): Promise<CachedAppearance> {
     if (!/^[a-f0-9]{64}$/.test(key) || metadata.cacheKey !== key) throw new Error('Cache key does not match metadata');
+    this.verifyAppearanceMetadata(metadata);
     const directory = path.join(root, key);
     const svgPath = path.join(directory, 'appearance.svg');
     const baseValidation = validateSvg(await readFile(svgPath, 'utf8'), svgPath);
+    if (!this.isStandardViewBox(baseValidation.viewBox)) {
+      throw new Error('Cached appearance SVG does not use the standardized 0 0 360 520 viewBox');
+    }
     const layerPaths: Partial<Record<RigPartName, string>> = {};
     for (const part of rigPartNames) {
       const layerPath = path.join(directory, `${part}.svg`);
@@ -249,6 +318,29 @@ export class AppearanceCache {
       throw new Error('Cached rig metadata does not match the validated SVG layers');
     }
     return {metadata, directory, svgPath, layerPaths};
+  }
+
+  private verifyAppearanceMetadata(metadata: Omit<AppearanceMetadata, 'cacheKey' | 'createdAt' | 'rigMode' | 'compatibilityWarnings'>): void {
+    if (metadata.sourceCharacter !== metadata.characterId) {
+      throw new Error(`Appearance source character "${metadata.sourceCharacter}" does not match character "${metadata.characterId}"`);
+    }
+    const expected = createAppearanceFingerprints({
+      characterId: metadata.characterId,
+      identityHash: metadata.identityHash,
+      sourceSvgHash: metadata.sourceSvgHash,
+      role: metadata.role,
+      outfit: metadata.outfit,
+      accessories: metadata.accessories,
+      prompt: metadata.prompt,
+      providerId: metadata.provider,
+      model: metadata.model,
+      generationSettings: metadata.generationSettings,
+    });
+    if (metadata.sourceIdentityHash !== expected.sourceIdentityHash
+      || metadata.requestFingerprint !== expected.requestFingerprint
+      || metadata.generationFingerprint !== expected.generationFingerprint) {
+      throw new Error('Appearance fingerprint or character identity metadata does not match its stored generation settings');
+    }
   }
 
   private sameViewBox(left: SvgValidation['viewBox'], right: SvgValidation['viewBox']): boolean {

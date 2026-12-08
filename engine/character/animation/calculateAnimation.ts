@@ -1,5 +1,5 @@
 import type {AnimationInstruction, RigPartName} from '../CharacterRequest.js';
-import type {AnimationFrameInput, AnimationValue} from './AnimationRegistry.js';
+import type {AnimationCompositionRule, AnimationFrameInput, AnimationProperty, AnimationValue} from './AnimationRegistry.js';
 import {animationRegistry} from './AnimationRegistry';
 
 export type CharacterAnimationOutput = {
@@ -9,7 +9,19 @@ export type CharacterAnimationOutput = {
   opacity: number;
   scale: number;
   mouthOpen: number;
+  mouthShape?: string;
   partRotations: Partial<Record<RigPartName, number>>;
+};
+
+const defaultComposition: Record<AnimationProperty, AnimationCompositionRule> = {
+  offsetX: 'add',
+  offsetY: 'add',
+  rotation: 'add',
+  opacity: 'replace',
+  scale: 'replace',
+  mouthOpen: 'replace',
+  mouthShape: 'replace',
+  partRotations: 'add',
 };
 
 export function calculateCharacterAnimation(
@@ -25,33 +37,67 @@ export function calculateCharacterAnimation(
     mouthOpen: 0,
     partRotations: {},
   };
-  for (const instruction of instructions) {
+  const active = instructions.flatMap((instruction, index) => {
     const startFrame = Math.round(instruction.start * input.fps);
     const durationInFrames = Math.max(1, Math.round(instruction.duration * input.fps));
     const absoluteFrame = input.frame - startFrame;
-    if (absoluteFrame < 0) continue;
+    if (absoluteFrame < 0) return [];
     const finished = absoluteFrame >= durationInFrames;
     const holdFinal = ['fade-in', 'fade-out', 'slide-in-left', 'slide-in-right', 'slide-out-left', 'slide-out-right', 'move', 'scale', 'rotate', 'walk', 'run'].includes(instruction.type);
-    if (finished && !holdFinal) continue;
+    if (finished && !holdFinal) return [];
     const localFrame = instruction.loop && !finished
       ? absoluteFrame % durationInFrames
       : Math.min(absoluteFrame, durationInFrames);
-    const behavior = animationRegistry.get(instruction.type);
-    const value = behavior(input, instruction, localFrame, durationInFrames);
-    mergeAnimationValue(result, value);
-  }
+    const definition = animationRegistry.getDefinition(instruction.type);
+    const behaviorInput = {
+      ...input,
+      instructionFinished: finished,
+      instructionElapsedFrame: Math.min(absoluteFrame, durationInFrames),
+    };
+    return [{
+      index,
+      priority: definition.priority,
+      composition: definition.composition,
+      value: definition.behavior(behaviorInput, instruction, localFrame, durationInFrames),
+    }];
+  });
+
+  active
+    .sort((left, right) => left.priority - right.priority || left.index - right.index)
+    .forEach(({composition, value}) => mergeAnimationValue(result, value, composition));
   return result;
 }
 
-function mergeAnimationValue(result: CharacterAnimationOutput, value: AnimationValue): void {
-  result.offsetX += value.offsetX ?? 0;
-  result.offsetY += value.offsetY ?? 0;
-  result.rotation += value.rotation ?? 0;
-  result.opacity = Math.min(result.opacity, value.opacity ?? 1);
-  result.scale *= value.scale ?? 1;
-  result.mouthOpen = Math.max(result.mouthOpen, value.mouthOpen ?? 0);
+function mergeAnimationValue(
+  result: CharacterAnimationOutput,
+  value: AnimationValue,
+  composition: Partial<Record<AnimationProperty, AnimationCompositionRule>>,
+): void {
+  for (const property of ['offsetX', 'offsetY', 'rotation', 'opacity', 'scale', 'mouthOpen'] as const) {
+    const incoming = value[property];
+    if (incoming === undefined) continue;
+    const rule = composition[property] ?? defaultComposition[property];
+    result[property] = composeNumber(result[property], incoming, rule);
+  }
+  if (value.mouthShape !== undefined) {
+    const rule = composition.mouthShape ?? defaultComposition.mouthShape;
+    if (rule !== 'replace') throw new Error(`Animation mouthShape does not support "${rule}" composition`);
+    result.mouthShape = value.mouthShape;
+  }
   for (const [part, rotation] of Object.entries(value.partRotations ?? {})) {
     const name = part as RigPartName;
-    result.partRotations[name] = (result.partRotations[name] ?? 0) + (rotation ?? 0);
+    const rule = composition.partRotations ?? defaultComposition.partRotations;
+    result.partRotations[name] = composeNumber(result.partRotations[name] ?? 0, rotation ?? 0, rule);
+  }
+}
+
+function composeNumber(current: number, incoming: number, rule: AnimationCompositionRule): number {
+  switch (rule) {
+    case 'add':
+      return current + incoming;
+    case 'replace':
+      return incoming;
+    case 'multiply':
+      return current * incoming;
   }
 }
