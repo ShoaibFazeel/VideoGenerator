@@ -1,0 +1,27 @@
+{
+  "id": "scene-001",
+  "title": "An Ordinary Day",
+  "durationInSeconds": 2,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.2
+  },
+  "characters": [
+    {
+      "character": "mini-explorer",
+      "x": 50,
+      "y": 47,
+      "scale": 0.8,
+      "expression": "neutral",
+      "animations": [
+        {"type": "wave", "start": 0, "duration": 1.8}
+      ]
+    }
+  ],
+  "props": [],
+  "dialogue": {
+    "speaker": "Explorer",
+    "text": "Just another ordinary day..."
+  }
+}

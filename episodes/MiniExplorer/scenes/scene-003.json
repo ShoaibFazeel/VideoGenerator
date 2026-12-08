@@ -1,0 +1,41 @@
+{
+  "id": "scene-003",
+  "title": "Explorer Gear",
+  "durationInSeconds": 2,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.2
+  },
+  "characters": [
+    {
+      "character": "mini-explorer",
+      "x": 50,
+      "y": 47,
+      "scale": 0.8,
+      "expression": "happy",
+      "appearance": {
+        "role": "explorer",
+        "outfit": "green-jacket",
+        "accessories": ["backpack"]
+      },
+      "animations": [
+        {"type": "talk", "start": 0, "duration": 1.8}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "asset": "assets/glowing-star.svg",
+      "x": 67,
+      "y": 44,
+      "width": 64,
+      "height": 64,
+      "rotation": -6
+    }
+  ],
+  "dialogue": {
+    "speaker": "Explorer",
+    "text": "Time for an adventure!"
+  }
+}

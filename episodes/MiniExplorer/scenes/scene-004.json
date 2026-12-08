@@ -1,0 +1,43 @@
+{
+  "id": "scene-004",
+  "title": "Two Steps Toward the Star",
+  "durationInSeconds": 2,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.2
+  },
+  "characters": [
+    {
+      "character": "mini-explorer",
+      "x": 40,
+      "y": 47,
+      "scale": 0.8,
+      "expression": "happy",
+      "appearance": {
+        "role": "explorer",
+        "outfit": "green-jacket",
+        "accessories": ["backpack"]
+      },
+      "animations": [
+        {"type": "walk", "start": 0, "duration": 2, "direction": "right", "loop": true},
+        {"type": "move", "start": 0, "duration": 2, "direction": "right", "distance": 210},
+        {"type": "talk", "start": 0.15, "duration": 1.6, "loop": true}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "asset": "assets/glowing-star.svg",
+      "x": 69,
+      "y": 53,
+      "width": 72,
+      "height": 72,
+      "rotation": 4
+    }
+  ],
+  "dialogue": {
+    "speaker": "Explorer",
+    "text": "Come along, little star!"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "id": "mini-explorer",
+  "name": "Mini Explorer",
+  "referenceImage": "shared:characters/mini-explorer/front.svg",
+  "defaultExpression": "neutral",
+  "defaultAngle": "front",
+  "angles": {
+    "front": "shared:characters/mini-explorer/front.svg"
+  },
+  "expressions": {
+    "neutral": "shared:characters/mini-explorer/expressions/neutral.svg",
+    "surprised": "shared:characters/mini-explorer/expressions/surprised.svg",
+    "happy": "shared:characters/mini-explorer/expressions/happy.svg",
+    "proud": "shared:characters/mini-explorer/expressions/proud.svg"
+  },
+  "clothing": {},
+  "accessories": {},
+  "appearances": {
+    "explorer": {
+      "outfits": {
+        "green-jacket": "shared:characters/mini-explorer/appearances/explorer/green-jacket.svg"
+      },
+      "accessories": {
+        "backpack": "shared:characters/mini-explorer/appearances/explorer/backpack.svg"
+      }
+    }
+  },
+  "identityDescription": "A slim line-art child explorer with a round face, three short black hairs, a simple black shirt, blue shorts, and white sneakers. Preserve the face, hair, body proportions, and drawing style across outfits.",
+  "styleDescription": "Simple hand-drawn black outlines, minimal flat fills, white background, and no gradients on the character.",
+  "mouthAnchor": {
+    "x": 180,
+    "y": 142,
+    "width": 20,
+    "height": 10,
+    "color": "#2b2321"
+  },
+  "rig": {
+    "parts": {
+      "head": "shared:characters/mini-explorer/rig/head.svg",
+      "torso": "shared:characters/mini-explorer/rig/torso.svg",
+      "leftArm": "shared:characters/mini-explorer/rig/leftArm.svg",
+      "rightArm": "shared:characters/mini-explorer/rig/rightArm.svg",
+      "leftLeg": "shared:characters/mini-explorer/rig/leftLeg.svg",
+      "rightLeg": "shared:characters/mini-explorer/rig/rightLeg.svg"
+    },
+    "pivots": {
+      "head": {"x": 50, "y": 34},
+      "torso": {"x": 50, "y": 52},
+      "leftArm": {"x": 40, "y": 40},
+      "rightArm": {"x": 61, "y": 40},
+      "leftLeg": {"x": 43, "y": 73},
+      "rightLeg": {"x": 54, "y": 73}
+    }
+  },
+  "voice": {
+    "description": "Curious, bright, and adventurous",
+    "language": "en"
+  },
+  "animations": ["wave", "walk", "talk"]
+}

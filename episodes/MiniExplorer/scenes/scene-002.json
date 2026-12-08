@@ -1,0 +1,36 @@
+{
+  "id": "scene-002",
+  "title": "A Curious Star",
+  "durationInSeconds": 1,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.2
+  },
+  "characters": [
+    {
+      "character": "mini-explorer",
+      "x": 50,
+      "y": 47,
+      "scale": 0.8,
+      "expression": "surprised",
+      "animations": [
+        {"type": "talk", "start": 0, "duration": 0.9}
+      ]
+    }
+  ],
+  "props": [
+    {
+      "asset": "assets/glowing-star.svg",
+      "x": 55,
+      "y": 30,
+      "width": 76,
+      "height": 76,
+      "rotation": 8
+    }
+  ],
+  "dialogue": {
+    "speaker": "Explorer",
+    "text": "Wait! What's that?"
+  }
+}

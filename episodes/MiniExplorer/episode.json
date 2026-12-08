@@ -1,0 +1,20 @@
+{
+  "id": "MiniExplorer",
+  "title": "Mini Explorer",
+  "description": "A curious explorer spots a glowing star and sets off after it.",
+  "fps": 24,
+  "width": 1280,
+  "height": 720,
+  "scenes": [
+    "scenes/scene-001.json",
+    "scenes/scene-002.json",
+    "scenes/scene-003.json",
+    "scenes/scene-004.json",
+    "scenes/scene-005.json"
+  ],
+  "narrationScript": "narration/voiceover.md",
+  "output": {
+    "codec": "h264",
+    "crf": 20
+  }
+}

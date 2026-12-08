@@ -1,0 +1,29 @@
+{
+  "id": "scene-005",
+  "title": "A Proud Finish",
+  "durationInSeconds": 1,
+  "background": "shared:backgrounds/gradient.svg",
+  "transition": {
+    "type": "fade",
+    "durationInSeconds": 0.2
+  },
+  "characters": [
+    {
+      "character": "mini-explorer",
+      "x": 56.4,
+      "y": 47,
+      "scale": 0.8,
+      "expression": "proud",
+      "appearance": {
+        "role": "explorer",
+        "outfit": "green-jacket",
+        "accessories": ["backpack"]
+      }
+    }
+  ],
+  "props": [],
+  "dialogue": {
+    "speaker": "Explorer",
+    "text": "What a brilliant adventure!"
+  }
+}
